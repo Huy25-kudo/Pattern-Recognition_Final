@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drowsiness Detection — Demo Space</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes alertBorderPulse {
+      0%, 100% { box-shadow: inset 0 0 0 8px rgba(239, 68, 68, 0.9); }
+      50% { box-shadow: inset 0 0 0 14px rgba(248, 113, 113, 0.45); }
+    }
+    .alert-overlay-active { animation: alertBorderPulse 0.7s ease-in-out infinite; }
+    .mirror-video { transform: scaleX(-1); }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+  <!-- Viền đỏ nhấp nháy khi cảnh báo ngủ gật ở chế độ Webcam -->
+  <div id="screenAlertOverlay" class="pointer-events-none fixed inset-0 z-50 hidden alert-overlay-active"></div>
+
+  <!-- Modal chụp nhanh ảnh từ Webcam cho Tab Phân tích ảnh -->
+  <div id="snapCamModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <span class="font-semibold text-sm text-white">Chụp ảnh mẫu từ Webcam</span>
+        <button id="btnCloseSnap" type="button" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div class="aspect-video bg-slate-950 rounded-xl overflow-hidden">
+          <video id="snapCamVideo" autoplay playsinline muted class="w-full h-full object-cover mirror-video"></video>
+        </div>
+        <button id="btnTakeSnap" type="button" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition">
+          Chụp &amp; sử dụng ảnh này
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       HEADER TỐI GIẢN
+       ========================================================================= -->
+  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div>
+        <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">
+          Drowsiness Detection Demo
+        </h1>
+        <p class="text-xs text-slate-400">
+          Phát hiện buồn ngủ qua REST API · XGBoost · YOLO11n-cls · DDAMFN
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2 text-xs">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700/80 text-slate-300">
+          <span id="apiStatusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="apiStatusText">Đang kết nối...</span>
+        </span>
+        <button id="btnGlobalReload" type="button" title="Nạp lại mô hình từ saved_models/" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition">
+          🔄
+        </button>
+        <button id="btnToggleApiSettings" type="button" title="Cấu hình Backend API" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition">
+          ⚙️
+        </button>
+      </div>
+    </div>
+
+    <!-- Thanh cấu hình API ẩn gọn (chỉ hiện khi bấm ⚙️) -->
+    <div id="apiSettingsBar" class="hidden border-t border-slate-800/80 bg-slate-950/90">
+      <div class="max-w-5xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 flex-1 min-w-[240px]">
+          <span class="text-slate-400">Backend API:</span>
+          <input id="apiBaseUrlInput" type="text" value="http://127.0.0.1:8000" class="flex-1 max-w-xs rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 font-mono text-slate-200 focus:outline-none focus:border-indigo-500" />
+          <button id="btnConnectApi" type="button" class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
+            Lưu &amp; Kết nối
+          </button>
+        </div>
+        <a id="linkSwaggerDocs" href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:text-cyan-300 font-medium">
+          Mở Swagger API Docs (/docs) ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       NỘI DUNG CHÍNH (GỌN GÀNG, CĂN GIỮA KIỂU HUGGING FACE SPACE)
+       ========================================================================= -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6 space-y-5">
+    <!-- Bộ chọn 3 chế độ gọn gàng -->
+    <div class="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800 gap-1">
+      <button type="button" data-tab-target="image-demo" class="px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 text-white transition">
+        🖼️ Phân tích ảnh
+      </button>
+      <button type="button" data-tab-target="realtime-focus" class="px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition">
+        🎥 Webcam trực tiếp
+      </button>
+      <button type="button" data-tab-target="feature-sim" class="px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition">
+        🎛️ Mô phỏng chỉ số
+      </button>
+    </div>
+
+    <!-- =======================================================================
+         TAB 1: PHÂN TÍCH ẢNH (HUGGING FACE SPACE STYLE)
+         ======================================================================= -->
+    <section data-tab-panel="image-demo" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <!-- Cột trái: Input -->
+      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-white">Ảnh khuôn mặt đầu vào</h2>
+          <button id="btnOpenSnapCam" type="button" class="text-xs text-cyan-400 hover:text-cyan-300 font-medium">
+            📷 Chụp webcam
+          </button>
+        </div>
+
+        <div id="imageDropZone" class="cursor-pointer rounded-xl border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-slate-950/70 transition p-3 text-center">
+          <input id="sampleImageInput" type="file" accept="image/*" class="hidden" />
+          <div id="imagePreviewContainer" class="relative w-full min-h-[240px] flex items-center justify-center overflow-hidden rounded-lg">
+            <img id="samplePreviewImg" alt="Ảnh mẫu" class="hidden max-h-[300px] w-auto object-contain rounded-lg" />
+            <canvas id="sampleOverlayCanvas" class="absolute inset-0 pointer-events-none"></canvas>
+            <div id="imagePreviewEmpty" class="py-12 px-4 space-y-1">
+              <div class="text-3xl opacity-80">🖼️</div>
+              <p class="text-sm text-slate-300">Kéo thả ảnh hoặc bấm để chọn</p>
+              <p class="text-xs text-slate-500">JPEG, PNG, WEBP</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <select id="demoModelSelect" aria-label="Chọn mô hình" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500">
+            <option value="">Đang tải mô hình...</option>
+          </select>
+
+          <details class="rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2 text-xs text-slate-400">
+            <summary class="cursor-pointer select-none font-medium text-slate-300">Tùy chọn nâng cao</summary>
+            <div class="pt-3 space-y-2.5">
+              <div class="flex items-center gap-3">
+                <span>Ngưỡng buồn ngủ:</span>
+                <input id="demoThresholdSlider" type="range" min="0.1" max="0.9" step="0.05" value="0.5" class="flex-1 accent-indigo-500" />
+                <span id="demoThresholdValue" class="font-mono text-indigo-300 w-9 text-right">0.50</span>
+              </div>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="demoFallbackCheckbox" type="checkbox" checked class="accent-indigo-500" />
+                <span>Dùng ước lượng EAR/MAR khi chưa có file trọng số</span>
+              </label>
+            </div>
+          </details>
+
+          <div class="flex gap-2">
+            <button id="btnRunImagePredict" type="button" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition">
+              Phân tích buồn ngủ
+            </button>
+            <button id="btnClearImageSample" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm transition">
+              Xóa
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cột phải: Output -->
+      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col gap-4">
+        <h2 class="text-sm font-semibold text-white">Kết quả dự đoán</h2>
+
+        <div id="imageResultEmpty" class="flex-1 flex flex-col items-center justify-center rounded-xl bg-slate-950/60 border border-slate-800/80 py-14 text-center px-4">
+          <p class="text-sm text-slate-400">Chọn ảnh và bấm <strong class="text-slate-200">Phân tích buồn ngủ</strong> để gọi API.</p>
+        </div>
+
+        <!-- Kết quả 1 mô hình -->
+        <div id="imageResultSingle" class="hidden space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <span id="demoVerdictBadge" class="px-3.5 py-1.5 rounded-full text-sm font-bold bg-slate-800 text-white">—</span>
+            <span id="demoLatencyTag" class="text-xs font-mono text-slate-400">0 ms</span>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-rose-300">Buồn ngủ (Drowsy)</span>
+                <span id="demoBarDrowsyText" class="font-mono font-semibold text-rose-400">0%</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                <div id="demoBarDrowsy" class="h-full bg-rose-500 transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-emerald-300">Tỉnh táo (Alert)</span>
+                <span id="demoBarAlertText" class="font-mono font-semibold text-emerald-400">0%</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                <div id="demoBarAlert" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kết quả so sánh 3 mô hình -->
+        <div id="imageResultCompare" class="hidden space-y-3">
+          <div id="compareConsensusText" class="rounded-xl bg-indigo-500/10 border border-indigo-500/30 px-3.5 py-2 text-xs text-indigo-200 font-medium">—</div>
+          <div id="compareCardsGrid" class="space-y-2"></div>
+        </div>
+
+        <div id="demoWarningBox" class="hidden rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-300"></div>
+
+        <!-- 3 chỉ số chính gọn gàng -->
+        <div id="demoMetricsRow" class="hidden grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+            <div class="text-[11px] text-slate-400">Mắt (EAR)</div>
+            <div id="demoMetricEar" class="text-sm font-mono font-bold text-indigo-300 mt-0.5">—</div>
+          </div>
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+            <div class="text-[11px] text-slate-400">Miệng (MAR)</div>
+            <div id="demoMetricMar" class="text-sm font-mono font-bold text-amber-300 mt-0.5">—</div>
+          </div>
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+            <div class="text-[11px] text-slate-400">Cúi đầu (Pitch)</div>
+            <div id="demoMetricPitch" class="text-sm font-mono font-bold text-cyan-300 mt-0.5">—</div>
+          </div>
+        </div>
+
+        <!-- JSON trả về thu gọn sạch sẽ -->
+        <details class="mt-auto rounded-xl bg-slate-950/70 border border-slate-800 px-3.5 py-2.5 text-xs">
+          <summary class="cursor-pointer select-none font-medium text-slate-300 flex items-center justify-between">
+            <span>Xem JSON trả về (REST API)</span>
+          </summary>
+          <div class="pt-3 space-y-2">
+            <div class="flex justify-end">
+              <button id="btnCopyDemoJson" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200">
+                Copy JSON
+              </button>
+            </div>
+            <pre id="demoJsonOutput" class="max-h-56 overflow-auto font-mono text-[11px] text-emerald-300">// Chưa có dữ liệu</pre>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         TAB 2: WEBCAM TRỰC TIẾP (STUDY FOCUS TỐI GIẢN)
+         ======================================================================= -->
+    <section data-tab-panel="realtime-focus" class="hidden grid grid-cols-1 md:grid-cols-12 gap-5">
+      <!-- Cột trái: Webcam + Focus Bar + Điều khiển gọn -->
+      <div class="md:col-span-8 space-y-4">
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+          <div class="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2">
+              <span id="liveDot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+              <span id="statePill" class="font-semibold text-slate-200">Đang chờ bật webcam</span>
+            </div>
+            <span class="font-mono text-slate-400">FPS: <strong id="metricFps" class="text-cyan-400">0.0</strong></span>
+          </div>
+
+          <div class="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+            <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-contain mirror-video hidden"></video>
+            <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+            <canvas id="captureCanvas" class="hidden"></canvas>
+            <div id="cameraPlaceholder" class="text-center px-6">
+              <p class="text-sm text-slate-400">Bấm <strong class="text-indigo-400">Bắt đầu</strong> để bật webcam giám sát buồn ngủ</p>
+            </div>
+            <div id="drowsyBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-rose-600 text-white font-bold text-xs shadow-lg">
+              ⚠️ CẢNH BÁO BUỒN NGỦ!
+            </div>
+          </div>
+
+          <div class="p-4 space-y-2 border-t border-slate-800">
+            <div class="flex justify-between text-xs">
+              <span class="text-slate-400">Độ tỉnh táo</span>
+              <span id="focusPercentText" class="font-bold text-emerald-400">100%</span>
+            </div>
+            <div class="h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="focusBarFill" class="h-full bg-emerald-500 transition-all duration-150" style="width: 100%"></div>
+            </div>
+            <div id="modelWarningBox" class="hidden text-xs text-amber-300 pt-1"></div>
+          </div>
+        </div>
+
+        <!-- 1 thanh điều khiển duy nhất -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 flex flex-wrap items-center gap-2.5">
+          <select id="modelSelect" aria-label="Chọn mô hình webcam" class="flex-1 min-w-[180px] rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs sm:text-sm text-slate-100">
+            <option value="">Đang tải mô hình...</option>
+          </select>
+          <button id="btnToggleDetect" type="button" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition">
+            ▶ Bắt đầu
+          </button>
+          <button id="btnToggleSound" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-sm transition">
+            🔊
+          </button>
+        </div>
+      </div>
+
+      <!-- Cột phải: Pomodoro gọn + 4 chỉ số chính -->
+      <div class="md:col-span-4 space-y-4">
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3 text-center">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-300">⏱️ Pomodoro</span>
+            <div class="flex gap-1">
+              <button id="btnModeStudy" type="button" class="px-2 py-0.5 rounded bg-indigo-600/30 text-indigo-300 font-medium">Học 25p</button>
+              <button id="btnModeBreak" type="button" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400">Nghỉ 5p</button>
+            </div>
+          </div>
+          <div id="pomodoroDisplay" class="text-4xl font-mono font-bold text-white tracking-wider py-1">25:00</div>
+          <div class="flex gap-2">
+            <button id="btnPomodoroStartPause" type="button" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">
+              ▶ Bắt đầu
+            </button>
+            <button id="btnPomodoroReset" type="button" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">
+              ↺
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-2.5 text-xs">
+          <div class="font-semibold text-slate-300">Chỉ số trực tiếp</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+              <div class="text-slate-400 text-[11px]">EAR (Mắt)</div>
+              <div id="metricEar" class="font-mono font-bold text-indigo-300 text-sm mt-0.5">0.000</div>
+            </div>
+            <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+              <div class="text-slate-400 text-[11px]">MAR (Miệng)</div>
+              <div id="metricMar" class="font-mono font-bold text-amber-300 text-sm mt-0.5">0.000</div>
+            </div>
+            <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+              <div class="text-slate-400 text-[11px]">P(Buồn ngủ)</div>
+              <div id="metricProb" class="font-mono font-bold text-rose-400 text-sm mt-0.5">0.0%</div>
+            </div>
+            <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
+              <div class="text-slate-400 text-[11px]">Cảnh báo / Ngáp</div>
+              <div class="font-mono font-bold text-slate-100 text-sm mt-0.5">
+                <span id="liveTotalAlerts">0</span> / <span id="liveYawnsDetected">0</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px] text-slate-400">
+            <span>Cảnh báo sau:</span>
+            <div class="flex items-center gap-2">
+              <input id="alertDelaySlider" type="range" min="0.5" max="5.0" step="0.5" value="2.0" class="w-24 accent-indigo-500" />
+              <span id="alertDelayValue" class="font-mono text-indigo-300 w-7">2.0s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         TAB 3: MÔ PHỎNG CHỈ SỐ (TABULAR REST API — POST /api/v1/predict/features)
+         ======================================================================= -->
+    <section data-tab-panel="feature-sim" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
+        <h2 class="text-sm font-semibold text-white">Chọn kịch bản hoặc kéo thanh trượt</h2>
+
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <button type="button" data-sim-preset="alert" class="py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-medium">✅ Tỉnh táo</button>
+          <button type="button" data-sim-preset="drowsy_eyes" class="py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-medium">😴 Nhắm mắt</button>
+          <button type="button" data-sim-preset="yawning" class="py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-medium">🥱 Ngáp dài</button>
+          <button type="button" data-sim-preset="head_nod" class="py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 font-medium">🙇 Gục đầu</button>
+        </div>
+
+        <div class="space-y-3 text-xs pt-1">
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">EAR mắt trái</span><span id="valSimEarLeft" class="font-mono text-indigo-300">0.30</span></div>
+            <input id="simEarLeft" type="range" min="0.05" max="0.45" step="0.01" value="0.30" class="w-full accent-indigo-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">EAR mắt phải</span><span id="valSimEarRight" class="font-mono text-indigo-300">0.30</span></div>
+            <input id="simEarRight" type="range" min="0.05" max="0.45" step="0.01" value="0.30" class="w-full accent-indigo-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">MAR (Độ mở miệng)</span><span id="valSimMar" class="font-mono text-amber-300">0.24</span></div>
+            <input id="simMar" type="range" min="0.05" max="1.10" step="0.01" value="0.24" class="w-full accent-amber-500" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">Góc cúi đầu (Pitch)</span><span id="valSimPitch" class="font-mono text-cyan-300">2.0°</span></div>
+            <input id="simPitch" type="range" min="-45" max="45" step="0.5" value="2.0" class="w-full accent-cyan-500" />
+          </div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-white">Kết quả từ Tabular API</h2>
+          <span id="simLatencyTag" class="text-xs font-mono text-slate-400">0 ms</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span id="simVerdictBadge" class="px-3.5 py-1.5 rounded-full text-sm font-bold bg-slate-800 text-white">—</span>
+          <span id="simModeTag" class="text-xs text-slate-400"></span>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-rose-300">Buồn ngủ (Drowsy)</span>
+              <span id="simBarDrowsyText" class="font-mono font-semibold text-rose-400">0%</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+              <div id="simBarDrowsy" class="h-full bg-rose-500 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-emerald-300">Tỉnh táo (Alert)</span>
+              <span id="simBarAlertText" class="font-mono font-semibold text-emerald-400">0%</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+              <div id="simBarAlert" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="simWarningBox" class="hidden rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-300"></div>
+
+        <details class="mt-auto rounded-xl bg-slate-950/70 border border-slate-800 px-3.5 py-2.5 text-xs">
+          <summary class="cursor-pointer select-none font-medium text-slate-300">Xem Request &amp; Response JSON</summary>
+          <div class="pt-3 space-y-2">
+            <pre id="simRequestJson" class="max-h-32 overflow-auto font-mono text-[11px] text-indigo-300"></pre>
+            <pre id="simResponseJson" class="max-h-44 overflow-auto font-mono text-[11px] text-emerald-300 border-t border-slate-800 pt-2"></pre>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/config.js"></script>
+  <script src="/static/api_demo.js"></script>
+  <script src="/static/realtime_focus.js"></script>
+</body>
+</html>

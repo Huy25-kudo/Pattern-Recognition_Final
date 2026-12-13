@@ -1,0 +1,77 @@
+"""
+[THÀNH VIÊN 3] Wrapper tích hợp mô hình DDAMFN (PyTorch)
+vào giao diện chuẩn BaseDrowsinessModel để chạy trực tiếp trên Web App.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, Optional, Union
+
+import numpy as np
+from PIL import Image
+import torch
+import torch.nn.functional as F
+
+from src.config import DDAMFN_IMG_SIZE, MEMBER3_MODEL_PATH
+from src.data_loader import get_ddamfn_transforms
+from src.models.base_model import BaseDrowsinessModel
+from src.models.ddamfn_arch import DDAMFN
+
+
+class DDAMFNWrapper(BaseDrowsinessModel):
+    """Wrapper nạp file saved_models/member3_ddamfn.pt cho Thành viên 3."""
+
+    def __init__(
+        self,
+        model_path: Union[str, Path] = MEMBER3_MODEL_PATH,
+        device: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            model_path=model_path,
+            display_name="Member 3 — DDAMFN (Aligned Face 112x112)",
+        )
+        self.device = torch.device(
+            device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
+        )
+        self.transform = get_ddamfn_transforms(is_train=False, img_size=DDAMFN_IMG_SIZE)
+
+        checkpoint = torch.load(self.model_path, map_location=self.device)
+        if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+            num_classes = int(checkpoint.get("num_classes", 2))
+            num_head = int(checkpoint.get("num_head", 2))
+            dropout = float(checkpoint.get("dropout", 0.2))
+            state_dict = checkpoint["model_state_dict"]
+        else:
+            num_classes = 2
+            num_head = 2
+            dropout = 0.2
+            state_dict = checkpoint
+
+        self.model = DDAMFN(
+            num_classes=num_classes,
+            num_head=num_head,
+            dropout=dropout,
+        ).to(self.device)
+        self.model.load_state_dict(state_dict, strict=True)
+        self.model.eval()
+
+    @torch.no_grad()
+    def predict_drowsy_prob(self, processed_data: Dict[str, Any]) -> float:
+        """
+        Dự đoán xác suất buồn ngủ từ ảnh khuôn mặt đã căn chỉnh RGB 112x112.
+        """
+        if not processed_data.get("face_detected", False):
+            return 0.0
+
+        aligned_face = processed_data.get("aligned_face")
+        if aligned_face is None:
+            return 0.0
+
+        pil_img = Image.fromarray(aligned_face.astype(np.uint8), mode="RGB")
+        tensor = self.transform(pil_img).unsqueeze(0).to(self.device)
+
+        logits = self.model(tensor)
+        probs = F.softmax(logits, dim=1)
+        drowsy_prob = float(probs[0, 1].item())
+        return float(np.clip(drowsy_prob, 0.0, 1.0))
