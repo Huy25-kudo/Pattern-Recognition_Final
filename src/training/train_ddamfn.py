@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -36,18 +37,23 @@ from sklearn.metrics import classification_report, f1_score
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import numpy as np
 from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
+from sklearn.metrics import balanced_accuracy_score, f1_score
 
 from src.config import (
     CLASS_DISPLAY_NAMES,
     IMAGES_ALIGNED_DIR,
     MEMBER3_MODEL_PATH,
     RANDOM_SEED,
+    REPORT_DIR,
 )
 from src.data_loader import AlignedFaceDataset
 from src.models.ddamfn_arch import AttentionLoss, DDAMFN
-from src.utils import save_report, set_seed
+from src.utils import _safe_print, save_report, set_seed
+
+DDAMFN_HISTORY_PATH = REPORT_DIR / "ddamfn" / "member3_ddamfn_history.json"
 
 
 def evaluate_ddamfn_epoch(
@@ -55,6 +61,7 @@ def evaluate_ddamfn_epoch(
     loader: DataLoader,
     criterion_ce: nn.Module,
     device: torch.device,
+    decision_threshold: float = 0.5,
 ) -> Tuple[float, float, float, List[int], List[int], List[float]]:
     """Đánh giá 1 epoch trên tập Val hoặc Test."""
     model.eval()
@@ -70,7 +77,7 @@ def evaluate_ddamfn_epoch(
             loss = criterion_ce(logits, labels)
 
             probs = F.softmax(logits, dim=1)[:, 1]
-            preds = logits.argmax(dim=1)
+            preds = (probs >= decision_threshold).long()
 
             total_loss += loss.item() * images.size(0)
             correct += (preds == labels).sum().item()
@@ -86,14 +93,35 @@ def evaluate_ddamfn_epoch(
     return avg_loss, avg_acc, val_f1, all_true, all_pred, all_prob
 
 
+def select_ddamfn_threshold(
+    y_true: List[int],
+    y_prob: List[float],
+) -> Tuple[float, float]:
+    """Choose the decision threshold on validation data by balanced accuracy."""
+    y_true_arr = np.asarray(y_true, dtype=int)
+    y_prob_arr = np.asarray(y_prob, dtype=float)
+    candidates = np.linspace(0.01, 0.99, 197)
+    scored = [
+        (balanced_accuracy_score(y_true_arr, y_prob_arr >= threshold), float(threshold))
+        for threshold in candidates
+    ]
+    best_score = max(score for score, _ in scored)
+    # Deterministic tie-break: choose the threshold closest to the conventional 0.5.
+    best_threshold = min(
+        (threshold for score, threshold in scored if np.isclose(score, best_score)),
+        key=lambda threshold: abs(threshold - 0.5),
+    )
+    return best_threshold, float(best_score)
+
+
 def train_ddamfn_model(
     epochs: int = 20,
     batch_size: int = 64,
-    learning_rate: float = 1e-3,
-    weight_decay: float = 1e-4,
+    learning_rate: float = 3e-4,
+    weight_decay: float = 5e-4,
     num_head: int = 2,
-    dropout: float = 0.2,
-    att_loss_weight: float = 0.1,
+    dropout: float = 0.35,
+    att_loss_weight: float = 0.05,
     label_smoothing: float = 0.05,
     pretrained_path: Optional[str] = None,
     num_workers: int = 0,
@@ -101,6 +129,7 @@ def train_ddamfn_model(
     output_path: Path = MEMBER3_MODEL_PATH,
     device: Optional[str] = None,
     seed: int = RANDOM_SEED,
+    patience: int = 5,
 ) -> Dict[str, Any]:
     """
     Huấn luyện DDAMFN trên tập ảnh căn chỉnh 112x112, tự động lưu checkpoint tốt nhất theo Val F1,
@@ -115,7 +144,16 @@ def train_ddamfn_model(
     val_dataset = AlignedFaceDataset(split="val", root_dir=data_dir)
     test_dataset = AlignedFaceDataset(split="test", root_dir=data_dir)
 
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    # A singleton final batch collapses BatchNorm's 1x1 spatial features to one value/channel.
+    # Drop only that pathological remainder; keep all other incomplete batches.
+    drop_singleton_batch = len(train_dataset) % batch_size == 1
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        drop_last=drop_singleton_batch,
+    )
     val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
     test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
 
@@ -140,6 +178,7 @@ def train_ddamfn_model(
         "val_f1": [],
     }
     best_val_f1 = -1.0
+    epochs_without_improvement = 0
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -180,6 +219,7 @@ def train_ddamfn_model(
         saved_flag = ""
         if ep_val_f1 > best_val_f1:
             best_val_f1 = ep_val_f1
+            epochs_without_improvement = 0
             torch.save(
                 {
                     "model_state_dict": model.state_dict(),
@@ -192,20 +232,39 @@ def train_ddamfn_model(
                 output_path,
             )
             saved_flag = " <-- Best!"
+        else:
+            epochs_without_improvement += 1
 
         print(
             f"Epoch {epoch:02d}/{epochs:02d} | "
             f"Train Loss: {ep_tr_loss:.4f}, Acc: {ep_tr_acc:.4f} | "
             f"Val Loss: {ep_val_loss:.4f}, Acc: {ep_val_acc:.4f}, F1: {ep_val_f1:.4f}{saved_flag}"
         )
+        if patience > 0 and epochs_without_improvement >= patience:
+            print(f"Early stopping: Val F1 không cải thiện sau {patience} epoch.")
+            break
+
+    DDAMFN_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DDAMFN_HISTORY_PATH.write_text(
+        json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
 
     # Nạp checkpoint tốt nhất để đánh giá trên tập Test
     ckpt = torch.load(output_path, map_location=torch_device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 
+    # Calibrate only on validation data; never inspect the test labels when selecting this threshold.
+    _, _, _, y_val, _, p_val = evaluate_ddamfn_epoch(
+        model, val_loader, criterion_ce, torch_device, decision_threshold=0.5
+    )
+    decision_threshold, val_balanced_accuracy = select_ddamfn_threshold(y_val, p_val)
+    ckpt["decision_threshold"] = decision_threshold
+    ckpt["val_balanced_accuracy_at_threshold"] = val_balanced_accuracy
+    torch.save(ckpt, output_path)
+
     test_loss, test_acc, test_f1, y_true, y_pred, y_prob = evaluate_ddamfn_epoch(
-        model, test_loader, criterion_ce, torch_device
+        model, test_loader, criterion_ce, torch_device, decision_threshold=decision_threshold
     )
 
     # Đo single-frame latency (batch_size=1)
@@ -240,6 +299,10 @@ def train_ddamfn_model(
             "model_size_mb": round(model_size_mb, 3),
             "num_params": int(num_params),
             "device": str(torch_device),
+            "best_epoch": int(ckpt.get("epoch", 0)),
+            "best_val_f1": round(float(ckpt.get("best_val_f1", best_val_f1)), 4),
+            "decision_threshold": round(float(decision_threshold), 4),
+            "val_balanced_accuracy_at_threshold": round(val_balanced_accuracy, 4),
         },
     )
 
@@ -263,8 +326,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Huấn luyện Model 3 — DDAMFN (Aligned Face 112x112)")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch", type=int, default=64)
-    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--num-head", type=int, default=2)
+    parser.add_argument("--dropout", type=float, default=0.35)
+    parser.add_argument("--weight-decay", type=float, default=5e-4)
+    parser.add_argument("--att-loss-weight", type=float, default=0.05)
+    parser.add_argument("--label-smoothing", type=float, default=0.05)
+    parser.add_argument("--patience", type=int, default=5)
     args = parser.parse_args()
 
     res = train_ddamfn_model(
@@ -272,8 +340,13 @@ def main() -> None:
         batch_size=args.batch,
         learning_rate=args.lr,
         num_head=args.num_head,
+        dropout=args.dropout,
+        weight_decay=args.weight_decay,
+        att_loss_weight=args.att_loss_weight,
+        label_smoothing=args.label_smoothing,
+        patience=args.patience,
     )
-    print(res["classification_report"])
+    _safe_print(res["classification_report"])
 
 
 if __name__ == "__main__":

@@ -85,7 +85,7 @@
 1. **Chương 1 — Tổng quan & Đặt vấn đề:**
    - Bối cảnh ứng dụng (cảnh báo buồn ngủ khi học tập / lái xe), mục tiêu hệ thống, bài toán phân loại nhị phân (`0 = Tỉnh táo`, `1 = Buồn ngủ`).
 2. **Chương 2 — Dữ liệu & Tiền xử lý đồng bộ (Project 3):**
-   - Mô tả bộ dữ liệu *Driver Drowsiness Dataset (DDD)*, chiến lược chia tập cố định `70/15/15` (`splits.csv`) chống rò rỉ dữ liệu & đảm bảo so sánh công bằng.
+   - Mô tả bộ dữ liệu *Driver Drowsiness Dataset (DDD)*, chiến lược chia nhóm theo driver ID, xấp xỉ `70/15/15` (`splits.csv`), tránh để cùng driver xuất hiện ở train/val/test và đảm bảo so sánh công bằng.
    - Đưa hình đối chiếu 4 cột từ `01_prepare_data` & biểu đồ EDA từ `00_eda` (phân bố lớp, KDE `EAR/MAR/Pitch`, correlation heatmap).
    - Trình bày 3 nhánh tiền xử lý tách biệt (MediaPipe 468 landmarks → 7 đặc trưng hình học / Crop RGB 224×224 / Căn chỉnh 5 điểm ArcFace 112×112).
 3. **Chương 3 — Phương pháp & Xây dựng 3 mô hình (Project 3):**
@@ -106,7 +106,7 @@
 - **Slide 1:** Tiêu đề đề tài, tên nhóm 4 thành viên, giảng viên hướng dẫn.
 - **Slide 2:** Đặt vấn đề & Mục tiêu hệ thống (vì sao cần phát hiện buồn ngủ real-time).
 - **Slide 3:** Kiến trúc tổng thể **3 Projects** (Notebooks → FastAPI REST API → Frontend Demo UI).
-- **Slide 4:** Dữ liệu & EDA (quy mô dataset, chia tập 70/15/15, phân bố `EAR/MAR/Pitch`).
+- **Slide 4:** Dữ liệu & EDA (quy mô dataset, chia nhóm theo driver ID (xấp xỉ 70/15/15), phân bố `EAR/MAR/Pitch`).
 - **Slide 5:** Minh họa 3 nhánh tiền xử lý từ 1 ảnh gốc (dùng hình 4 cột của `01_prepare_data`).
 - **Slide 6:** Mô hình 1 — **XGBoost** (Ảnh vẽ landmark EAR/MAR/PnP + Feature Importance + ưu điểm tốc độ).
 - **Slide 7:** Mô hình 2 — **YOLO11n-cls** (Ảnh crop 224×224 + Augmentation + Learning Curve).

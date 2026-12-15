@@ -40,7 +40,7 @@ MEMBER3_MODEL_PATH = MODEL_DIR / "member3_ddamfn.pt"
 # ==============================================================================
 RANDOM_SEED = 42
 
-# Tỷ lệ chia tập cố định (tổng = 1.0)
+# Tỷ lệ mục tiêu cho group split theo driver (tổng = 1.0; tỷ lệ thực tế xấp xỉ vì nhóm không chia tách)
 SPLIT_RATIOS = {
     "train": 0.70,
     "val": 0.15,

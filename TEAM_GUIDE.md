@@ -50,7 +50,7 @@ pip install -r requirements.txt
    python -m src.training.prepare_dataset
    ```
 5. Kiểm tra đã sinh đủ các thư mục trong `data/`:
-   - `data/splits.csv` (bảng chia tập cố định 70% train / 15% val / 15% test)
+   - `data/splits.csv` (group split theo driver ID, xấp xỉ 70/15/15; không rò rỉ driver giữa các tập)
    - `data/samples_raw/` (ảnh gốc mẫu dùng minh họa trên mọi máy)
    - `data/tabular/features.csv` (dữ liệu cho XGBoost)
    - `data/images_rgb/` (ảnh 224×224 cho YOLO11n-cls)

@@ -37,10 +37,12 @@ class DDAMFNWrapper(BaseDrowsinessModel):
         self.transform = get_ddamfn_transforms(is_train=False, img_size=DDAMFN_IMG_SIZE)
 
         checkpoint = torch.load(self.model_path, map_location=self.device)
+        self.decision_threshold = 0.5
         if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
             num_classes = int(checkpoint.get("num_classes", 2))
             num_head = int(checkpoint.get("num_head", 2))
             dropout = float(checkpoint.get("dropout", 0.2))
+            self.decision_threshold = float(checkpoint.get("decision_threshold", 0.5))
             state_dict = checkpoint["model_state_dict"]
         else:
             num_classes = 2
@@ -74,4 +76,10 @@ class DDAMFNWrapper(BaseDrowsinessModel):
         logits = self.model(tensor)
         probs = F.softmax(logits, dim=1)
         drowsy_prob = float(probs[0, 1].item())
+        # Map the calibrated operating point to the application's standard 0.5 cutoff.
+        # At raw probability == decision_threshold, calibrated probability is exactly 0.5.
+        threshold = float(np.clip(self.decision_threshold, 1e-6, 1.0 - 1e-6))
+        p = float(np.clip(drowsy_prob, 1e-6, 1.0 - 1e-6))
+        calibrated_logit = np.log(p / (1.0 - p)) - np.log(threshold / (1.0 - threshold))
+        drowsy_prob = float(1.0 / (1.0 + np.exp(-calibrated_logit)))
         return float(np.clip(drowsy_prob, 0.0, 1.0))

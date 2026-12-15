@@ -1,0 +1,27 @@
+{
+  "model_name": "Member3_DDAMFN",
+  "timestamp": "2026-12-15T14:56:36",
+  "num_test_samples": 6265,
+  "accuracy": 1.0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1_score": 1.0,
+  "roc_auc": 1.0,
+  "latency_ms": 17.563,
+  "fps": 56.94,
+  "confusion_matrix": [
+    [
+      2914,
+      0
+    ],
+    [
+      0,
+      3351
+    ]
+  ],
+  "extra": {
+    "model_size_mb": 4.325,
+    "num_params": 1096642,
+    "device": "cuda"
+  }
+}

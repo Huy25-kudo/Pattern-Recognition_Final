@@ -106,7 +106,7 @@ Khởi động Jupyter tại thư mục gốc:
 jupyter lab
 ```
 Chạy tuần tự trong thư mục `notebooks/`:
-1. `01_prepare_data.ipynb` → Tải Driver Drowsiness Dataset, tạo `data/splits.csv` cố định (`70/15/15`) và xuất đồng bộ 3 nhánh dữ liệu.
+1. `01_prepare_data.ipynb` → Tải Driver Drowsiness Dataset, tạo `data/splits.csv` group-wise theo driver ID (xấp xỉ `70/15/15`, không chia cùng driver qua nhiều tập) và xuất đồng bộ 3 nhánh dữ liệu.
 2. `00_eda_data_exploration.ipynb` → Phân tích khám phá dữ liệu (EDA), kiểm tra phân bố lớp và tương quan `EAR/MAR/Head Pose`.
 3. 3 thành viên huấn luyện song song độc lập:
    - **TV1:** `02_train_member1_xgb.ipynb` → `saved_models/member1_xgb.joblib` + `reports/member1_xgboost_report.json`
