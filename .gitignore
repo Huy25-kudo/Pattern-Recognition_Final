@@ -28,3 +28,5 @@ dist/
 Thumbs.db
 
 data/
+saved_models/*
+reports/
