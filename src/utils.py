@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 import random
 import re
-import sys
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 import matplotlib.pyplot as plt
@@ -26,16 +25,6 @@ from sklearn.metrics import (
 )
 
 from src.config import CLASS_DISPLAY_NAMES, RANDOM_SEED, REPORT_DIR
-
-
-def _safe_print(message: str) -> None:
-    """Print Unicode report text safely in Windows terminals with legacy encodings."""
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-    try:
-        message.encode(encoding)
-    except UnicodeEncodeError:
-        message = message.encode(encoding, errors="replace").decode(encoding, errors="replace")
-    print(message)
 
 
 def set_seed(seed: int = RANDOM_SEED) -> None:
@@ -127,18 +116,18 @@ def save_report(
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
-    _safe_print("=" * 60)
-    _safe_print(f"BÁO CÁO ĐÁNH GIÁ MÔ HÌNH: {model_name}")
-    _safe_print("=" * 60)
-    _safe_print(f"  Accuracy   : {report['accuracy']:.4f}")
-    _safe_print(f"  Precision  : {report['precision']:.4f}")
-    _safe_print(f"  Recall     : {report['recall']:.4f}  (Quan trọng: khả năng bắt kịp lúc buồn ngủ)")
-    _safe_print(f"  F1-Score   : {report['f1_score']:.4f}")
+    print("=" * 60)
+    print(f"BÁO CÁO ĐÁNH GIÁ MÔ HÌNH: {model_name}")
+    print("=" * 60)
+    print(f"  Accuracy   : {report['accuracy']:.4f}")
+    print(f"  Precision  : {report['precision']:.4f}")
+    print(f"  Recall     : {report['recall']:.4f}  (Quan trọng: khả năng bắt kịp lúc buồn ngủ)")
+    print(f"  F1-Score   : {report['f1_score']:.4f}")
     if roc_auc is not None:
-        _safe_print(f"  ROC-AUC    : {report['roc_auc']:.4f}")
-    _safe_print(f"  Latency    : {report['latency_ms']:.3f} ms/mẫu (~{report['fps']:.1f} FPS)")
-    _safe_print(f"  Đã lưu tại : {out_path}")
-    _safe_print("=" * 60)
+        print(f"  ROC-AUC    : {report['roc_auc']:.4f}")
+    print(f"  Latency    : {report['latency_ms']:.3f} ms/mẫu (~{report['fps']:.1f} FPS)")
+    print(f"  Đã lưu tại : {out_path}")
+    print("=" * 60)
     return report
 
 
