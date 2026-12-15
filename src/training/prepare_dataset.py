@@ -96,10 +96,12 @@ def create_splits(
     raw_df = discover_dataset_images(raw_root)
 
     if max_samples_per_class is not None:
-        raw_df = (
-            raw_df.groupby("label", group_keys=False)
-            .apply(lambda g: g.sample(min(len(g), max_samples_per_class), random_state=seed))
-            .reset_index(drop=True)
+        raw_df = pd.concat(
+            [
+                g.sample(min(len(g), max_samples_per_class), random_state=seed)
+                for _, g in raw_df.groupby("label")
+            ],
+            ignore_index=True,
         )
 
     val_test_ratio = SPLIT_RATIOS["val"] + SPLIT_RATIOS["test"]
