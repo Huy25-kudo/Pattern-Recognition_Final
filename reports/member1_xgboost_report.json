@@ -1,0 +1,26 @@
+{
+  "model_name": "Member1_XGBoost",
+  "timestamp": "2026-12-14T21:35:07",
+  "num_test_samples": 6265,
+  "accuracy": 0.9312,
+  "precision": 0.9406,
+  "recall": 0.9302,
+  "f1_score": 0.9353,
+  "roc_auc": 0.9804,
+  "latency_ms": 2.167,
+  "fps": 461.47,
+  "confusion_matrix": [
+    [
+      2717,
+      197
+    ],
+    [
+      234,
+      3117
+    ]
+  ],
+  "extra": {
+    "model_size_mb": 1.023,
+    "val_accuracy": 0.9247
+  }
+}
