@@ -241,11 +241,69 @@ def build_synced_datasets(
     }
 
 
+def rebuild_tabular_features(
+    splits_df: Optional[pd.DataFrame] = None,
+    min_detection_confidence: float = 0.5,
+) -> pd.DataFrame:
+    """
+    Chỉ trích xuất lại `data/tabular/features.csv` từ `data/splits.csv` hiện có,
+    giữ nguyên toàn bộ `splits.csv`, `images_rgb/` và `images_aligned/`.
+    """
+    if splits_df is None:
+        if not SPLITS_CSV.exists():
+            raise FileNotFoundError(f"Không tìm thấy {SPLITS_CSV}. Hãy chạy prepare_dataset đầy đủ trước.")
+        splits_df = pd.read_csv(SPLITS_CSV)
+
+    tabular_prep = TabularPreprocessor()
+    tabular_rows: List[Dict[str, Any]] = []
+
+    with FaceLandmarkExtractor(
+        static_image_mode=True, min_detection_confidence=min_detection_confidence
+    ) as extractor:
+        for idx, row in tqdm(splits_df.iterrows(), total=len(splits_df), desc="Tái tạo tabular features"):
+            img_path = str(row["image_path"])
+            label = int(row["label"])
+            split = str(row["split"])
+
+            frame_bgr = cv2.imread(img_path)
+            if frame_bgr is None:
+                continue
+
+            pts = extractor.extract(frame_bgr)
+            if pts is None:
+                continue
+
+            tab_out = tabular_prep.transform(frame_bgr, pts)
+            tabular_rows.append(
+                {
+                    **tab_out["features_dict"],
+                    "label": label,
+                    "split": split,
+                    "image_file": f"{idx:06d}.jpg",
+                }
+            )
+
+    tabular_df = pd.DataFrame(tabular_rows)
+    TABULAR_CSV.parent.mkdir(parents=True, exist_ok=True)
+    tabular_df.to_csv(TABULAR_CSV, index=False, encoding="utf-8")
+    return tabular_df
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Chuẩn bị đồng bộ 3 bộ dữ liệu từ Driver Drowsiness Dataset.")
     parser.add_argument("--raw-dir", type=str, default=None, help="Đường dẫn thư mục ảnh gốc (bỏ trống để tải Kagglehub).")
     parser.add_argument("--max-samples-per-class", type=int, default=None, help="Giới hạn số mẫu/lớp để test nhanh.")
+    parser.add_argument(
+        "--tabular-only",
+        action="store_true",
+        help="Chỉ tạo lại data/tabular/features.csv từ data/splits.csv hiện có (không đụng thư mục ảnh).",
+    )
     args = parser.parse_args()
+
+    if args.tabular_only:
+        tabular_df = rebuild_tabular_features()
+        print(f"Hoàn tất tái tạo tabular! Tổng mẫu hợp lệ: {len(tabular_df):,}")
+        return
 
     raw_dir = Path(args.raw_dir) if args.raw_dir else download_ddd_dataset()
     splits_df = create_splits(raw_dir, max_samples_per_class=args.max_samples_per_class)
