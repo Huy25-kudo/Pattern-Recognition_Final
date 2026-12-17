@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from src.config import DDAMFN_IMG_SIZE, MEMBER3_MODEL_PATH
 from src.data_loader import get_ddamfn_transforms
 from src.models.base_model import BaseDrowsinessModel
-from src.models.ddamfn_arch import DDAMFN
+from src.models.ddamfn_arch import DDAMFN, DDAMFNInferenceRunner
 
 
 class DDAMFNWrapper(BaseDrowsinessModel):
@@ -36,7 +36,7 @@ class DDAMFNWrapper(BaseDrowsinessModel):
         )
         self.transform = get_ddamfn_transforms(is_train=False, img_size=DDAMFN_IMG_SIZE)
 
-        checkpoint = torch.load(self.model_path, map_location=self.device)
+        checkpoint = torch.load(self.model_path, map_location=self.device, weights_only=True)
         self.decision_threshold = 0.5
         if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
             num_classes = int(checkpoint.get("num_classes", 2))
@@ -55,8 +55,17 @@ class DDAMFNWrapper(BaseDrowsinessModel):
             num_head=num_head,
             dropout=dropout,
         ).to(self.device)
-        self.model.load_state_dict(state_dict, strict=True)
+        try:
+            self.model.load_state_dict(state_dict, strict=True)
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"Checkpoint {self.model_path} không khớp kiến trúc DDAMFN hiện tại "
+                "(có thể là checkpoint của phiên bản cũ). Hãy huấn luyện lại bằng "
+                "`python -m src.training.train_ddamfn`."
+            ) from exc
         self.model.eval()
+        # Gộp Conv+BN và dùng CUDA Graph (nếu có GPU) để giảm latency mỗi frame.
+        self.runner = DDAMFNInferenceRunner(self.model, self.device)
 
     @torch.no_grad()
     def predict_drowsy_prob(self, processed_data: Dict[str, Any]) -> float:
@@ -73,7 +82,7 @@ class DDAMFNWrapper(BaseDrowsinessModel):
         pil_img = Image.fromarray(aligned_face.astype(np.uint8), mode="RGB")
         tensor = self.transform(pil_img).unsqueeze(0).to(self.device)
 
-        logits = self.model(tensor)
+        logits = self.runner(tensor)
         probs = F.softmax(logits, dim=1)
         drowsy_prob = float(probs[0, 1].item())
         # Map the calibrated operating point to the application's standard 0.5 cutoff.

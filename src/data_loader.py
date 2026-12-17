@@ -156,17 +156,22 @@ def get_ddamfn_transforms(
     Bộ tiền xử lý & tăng cường dữ liệu (Data Augmentation) chuẩn cho DDAMFN (112x112).
 
     Lưu ý: Ảnh đầu vào đã được căn chỉnh nằm ngang bằng align_face(), nên chỉ dùng
-    phép lật ngang và biến đổi màu nhẹ, tránh xoay mạnh làm hỏng hình học chuẩn.
+    phép lật ngang và biến đổi hình học nhẹ, tránh xoay mạnh làm hỏng hình học chuẩn.
+    Biến đổi màu/độ sáng mạnh hơn và grayscale ngẫu nhiên giúp mô hình bớt dựa vào
+    màu da, nền và ánh sáng (đặc trưng danh tính của từng tài xế trong tập DDD).
     """
     if is_train:
         return transforms.Compose(
             [
                 transforms.Resize((img_size, img_size)),
                 transforms.RandomHorizontalFlip(p=0.5),
-                transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.1),
-                transforms.RandomRotation(degrees=5),
+                transforms.RandomAffine(degrees=6, translate=(0.04, 0.04), scale=(0.92, 1.08)),
+                transforms.ColorJitter(brightness=0.35, contrast=0.35, saturation=0.3, hue=0.04),
+                transforms.RandomGrayscale(p=0.15),
                 transforms.ToTensor(),
                 transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+                # Đặt sau Normalize để vùng bị che có giá trị 0 (= màu trung bình), không phải màu đen.
+                transforms.RandomErasing(p=0.25, scale=(0.02, 0.10), ratio=(0.5, 2.0)),
             ]
         )
     return transforms.Compose(
