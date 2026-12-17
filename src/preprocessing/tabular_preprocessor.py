@@ -28,19 +28,39 @@ HEAD_POSE_IDX = [1, 152, 33, 263, 61, 291]
 MODEL_3D_POINTS = np.array(
     [
         [0.0, 0.0, 0.0],          # Đỉnh mũi (1)
-        [0.0, -330.0, -65.0],     # Cằm (152)
-        [-225.0, 170.0, -135.0],  # Đuôi mắt trái (33)
-        [225.0, 170.0, -135.0],   # Đuôi mắt phải (263)
-        [-150.0, -150.0, -125.0], # Khóe miệng trái (61)
-        [150.0, -150.0, -125.0],  # Khóe miệng phải (291)
+        [0.0, 330.0, 65.0],       # Cằm (152)
+        [-225.0, -170.0, 135.0],  # Đuôi mắt trái (33)
+        [225.0, -170.0, 135.0],   # Đuôi mắt phải (263)
+        [-150.0, 150.0, 125.0],   # Khóe miệng trái (61)
+        [150.0, 150.0, 125.0],    # Khóe miệng phải (291)
     ],
     dtype=np.float64,
 )
 
+ALL_REQUIRED_IDX = (
+    LEFT_EYE_IDX
+    + RIGHT_EYE_IDX
+    + [MOUTH_LEFT_CORNER_IDX, MOUTH_RIGHT_CORNER_IDX]
+    + [idx for pair in MOUTH_VERTICAL_PAIRS for idx in pair]
+    + HEAD_POSE_IDX
+)
+MIN_LANDMARK_POINTS = max(ALL_REQUIRED_IDX) + 1
+
+
+def _is_valid_landmarks(pts: Any, min_points: int = MIN_LANDMARK_POINTS) -> bool:
+    """Kiểm tra mảng điểm mốc 2D hợp lệ và đủ số lượng điểm cần thiết."""
+    if not isinstance(pts, np.ndarray):
+        return False
+    if pts.ndim != 2 or pts.shape[1] < 2 or pts.shape[0] < min_points:
+        return False
+    if not np.isfinite(pts[:, :2]).all():
+        return False
+    return True
+
 
 def compute_ear(pts: np.ndarray, eye_indices: list[int]) -> float:
     """Tính Eye Aspect Ratio (EAR) từ 6 điểm mốc quanh mắt."""
-    p1, p2, p3, p4, p5, p6 = pts[eye_indices]
+    p1, p2, p3, p4, p5, p6 = pts[eye_indices, :2]
     vertical_1 = float(np.linalg.norm(p2 - p6))
     vertical_2 = float(np.linalg.norm(p3 - p5))
     horizontal = float(np.linalg.norm(p1 - p4))
@@ -50,18 +70,27 @@ def compute_ear(pts: np.ndarray, eye_indices: list[int]) -> float:
 def compute_mar(pts: np.ndarray) -> float:
     """Tính Mouth Aspect Ratio (MAR) từ 3 cặp điểm dọc và 2 khóe miệng ngang."""
     vertical_sum = sum(
-        float(np.linalg.norm(pts[top] - pts[bottom]))
+        float(np.linalg.norm(pts[top, :2] - pts[bottom, :2]))
         for top, bottom in MOUTH_VERTICAL_PAIRS
     )
     horizontal = float(
-        np.linalg.norm(pts[MOUTH_LEFT_CORNER_IDX] - pts[MOUTH_RIGHT_CORNER_IDX])
+        np.linalg.norm(pts[MOUTH_LEFT_CORNER_IDX, :2] - pts[MOUTH_RIGHT_CORNER_IDX, :2])
     )
     return (vertical_sum / len(MOUTH_VERTICAL_PAIRS)) / (horizontal + 1e-6)
 
 
 def compute_head_pose(pts: np.ndarray, img_w: int, img_h: int) -> Tuple[float, float, float]:
-    """Ước lượng góc xoay đầu (Pitch, Yaw, Roll — đơn vị độ) bằng Perspective-n-Point (PnP)."""
-    image_2d_points = pts[HEAD_POSE_IDX].astype(np.float64)
+    """
+    Ước lượng góc xoay đầu (Pitch, Yaw, Roll — đơn vị độ) bằng Perspective-n-Point (PnP).
+
+    Quy ước hệ trục 3D khớp trực tiếp với hệ tọa độ ảnh OpenCV (+X phải, +Y xuống, +Z vào sâu),
+    nên khi nhìn thẳng cả 3 góc (Pitch, Yaw, Roll) đều dao động quanh `0°` mà không bị lật
+    qua biên `±180°`.
+    """
+    if img_w <= 0 or img_h <= 0:
+        return 0.0, 0.0, 0.0
+
+    image_2d_points = pts[HEAD_POSE_IDX, :2].astype(np.float64)
     focal_length = float(img_w)
     camera_matrix = np.array(
         [
@@ -96,8 +125,28 @@ class TabularPreprocessor:
 
     feature_names = FEATURE_COLUMNS
 
+    def _empty_result(self) -> Dict[str, Any]:
+        """Trả về kết quả an toàn khi đầu vào không hợp lệ."""
+        zeros = np.zeros(len(FEATURE_COLUMNS), dtype=np.float32)
+        return {
+            "landmark_vec": zeros,
+            "features_dict": {col: 0.0 for col in FEATURE_COLUMNS},
+            "ear": 0.0,
+            "ear_left": 0.0,
+            "ear_right": 0.0,
+            "mar": 0.0,
+            "pitch": 0.0,
+            "yaw": 0.0,
+            "roll": 0.0,
+        }
+
     def transform(self, frame_bgr: np.ndarray, pts: np.ndarray) -> Dict[str, Any]:
-        """Trích xuất 7 đặc trưng hình học từ ảnh BGR và 468 landmarks."""
+        """Trích xuất 7 đặc trưng hình học từ ảnh BGR và các điểm mốc khuôn mặt."""
+        if frame_bgr is None or not isinstance(frame_bgr, np.ndarray) or frame_bgr.size == 0:
+            return self._empty_result()
+        if not _is_valid_landmarks(pts):
+            return self._empty_result()
+
         img_h, img_w = frame_bgr.shape[:2]
         ear_left = compute_ear(pts, LEFT_EYE_IDX)
         ear_right = compute_ear(pts, RIGHT_EYE_IDX)
@@ -134,25 +183,30 @@ class TabularPreprocessor:
         Vẽ minh họa các điểm đo EAR (mắt xanh lá), MAR (miệng cam) và 6 điểm PnP (xanh dương)
         lên bản sao ảnh RGB để trình bày trong Notebook.
         """
+        if frame_bgr is None or not isinstance(frame_bgr, np.ndarray) or frame_bgr.size == 0:
+            raise ValueError("frame_bgr không hợp lệ để vẽ trực quan.")
+        if not _is_valid_landmarks(pts):
+            return cv2.cvtColor(frame_bgr.copy(), cv2.COLOR_BGR2RGB)
+
         canvas = frame_bgr.copy()
 
         # Vẽ đa giác 2 mắt (EAR)
         for eye_idx in (LEFT_EYE_IDX, RIGHT_EYE_IDX):
-            eye_poly = pts[eye_idx].astype(np.int32).reshape((-1, 1, 2))
+            eye_poly = pts[eye_idx, :2].astype(np.int32).reshape((-1, 1, 2))
             cv2.polylines(canvas, [eye_poly], isClosed=True, color=(80, 220, 100), thickness=2)
             for idx in eye_idx:
                 x, y = int(pts[idx, 0]), int(pts[idx, 1])
                 cv2.circle(canvas, (x, y), 2, (0, 255, 128), -1)
 
         # Vẽ các đoạn đo miệng (MAR)
-        p_left = tuple(pts[MOUTH_LEFT_CORNER_IDX].astype(int))
-        p_right = tuple(pts[MOUTH_RIGHT_CORNER_IDX].astype(int))
+        p_left = tuple(pts[MOUTH_LEFT_CORNER_IDX, :2].astype(int))
+        p_right = tuple(pts[MOUTH_RIGHT_CORNER_IDX, :2].astype(int))
         cv2.line(canvas, p_left, p_right, (0, 180, 255), 2)
         for top, bot in MOUTH_VERTICAL_PAIRS:
             cv2.line(
                 canvas,
-                tuple(pts[top].astype(int)),
-                tuple(pts[bot].astype(int)),
+                tuple(pts[top, :2].astype(int)),
+                tuple(pts[bot, :2].astype(int)),
                 (0, 120, 255),
                 2,
             )

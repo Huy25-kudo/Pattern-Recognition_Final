@@ -1,0 +1,35 @@
+{
+  "model_name": "Member1_XGBoost",
+  "timestamp": "2026-12-16T15:27:00",
+  "num_test_samples": 6265,
+  "accuracy": 0.9042,
+  "precision": 0.9154,
+  "recall": 0.9045,
+  "f1_score": 0.9099,
+  "roc_auc": 0.9634,
+  "latency_ms": 1.639,
+  "fps": 610.31,
+  "confusion_matrix": [
+    [
+      2634,
+      280
+    ],
+    [
+      320,
+      3031
+    ]
+  ],
+  "extra": {
+    "model_size_mb": 1.091,
+    "val_accuracy": 0.8989,
+    "threshold": 0.5,
+    "scale_pos_weight": 0.8701,
+    "mirror_augment": true,
+    "confusion_matrix": {
+      "tn": 2634,
+      "fp": 280,
+      "fn": 320,
+      "tp": 3031
+    }
+  }
+}

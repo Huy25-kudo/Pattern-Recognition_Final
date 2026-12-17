@@ -27,6 +27,10 @@ dist/
 .DS_Store
 Thumbs.db
 
+# Datasets & training artifacts
 data/
-saved_models/*
-reports/
+runs_yolo/
+
+# Model weights (.pt)
+*.pt
+
