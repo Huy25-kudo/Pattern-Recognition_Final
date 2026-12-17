@@ -1,22 +1,22 @@
 {
   "model_name": "Member3_DDAMFN",
-  "timestamp": "2026-12-18T04:00:11",
-  "num_test_samples": 5550,
-  "accuracy": 0.6978,
-  "precision": 0.6473,
-  "recall": 0.9457,
-  "f1_score": 0.7685,
-  "roc_auc": 0.8968,
-  "latency_ms": 3.282,
-  "fps": 304.7,
+  "timestamp": "2026-12-18T05:14:21",
+  "num_test_samples": 6234,
+  "accuracy": 0.7899,
+  "precision": 0.896,
+  "recall": 0.692,
+  "f1_score": 0.7809,
+  "roc_auc": 0.9106,
+  "latency_ms": 3.328,
+  "fps": 300.48,
   "confusion_matrix": [
     [
-      1089,
-      1517
+      2590,
+      271
     ],
     [
-      160,
-      2784
+      1039,
+      2334
     ]
   ],
   "extra": {
@@ -24,33 +24,33 @@
     "num_params": 4132618,
     "device": "cuda",
     "pretrained_from": "ddamfn_affectnet8.pth",
-    "best_epoch": 2,
-    "best_val_auc": 0.9694,
-    "best_val_f1_at_0.5": 0.8625,
-    "decision_threshold": 0.345,
-    "val_balanced_accuracy_at_threshold": 0.937,
-    "test_balanced_accuracy": 0.6818,
-    "evaluation_split": "DDAMFN-only driver-group holdout",
+    "best_epoch": 1,
+    "best_val_auc": 0.8443,
+    "best_val_f1_at_0.5": 0.7272,
+    "decision_threshold": 0.705,
+    "val_balanced_accuracy_at_threshold": 0.7711,
+    "test_balanced_accuracy": 0.7983,
+    "evaluation_split": "Shared Subject-Disjoint split (data/splits.csv)",
     "split_samples": {
-      "train": 29313,
-      "val": 6913,
-      "test": 5550
+      "train": 29150,
+      "val": 6392,
+      "test": 6234
     },
     "split_drivers": {
-      "train": 20,
+      "train": 19,
       "val": 4,
-      "test": 4
+      "test": 5
     },
     "e2e_benchmark": {
-      "pipeline": "MediaPipe FaceMesh -> DDAMFNPreprocessor (ArcFace 112) -> DDAMFN++ (CUDA Graph)",
+      "pipeline": "MediaPipe FaceMesh -> DDAMFNPreprocessor (ArcFace 112) -> DDAMFN",
       "device": "cuda",
       "device_label": "CUDA (NVIDIA GeForce RTX 3050 Laptop GPU)",
       "num_frames": 100,
-      "preprocess_ms": 10.972,
-      "infer_only_ms": 8.198,
-      "e2e_latency_ms": 19.17,
-      "e2e_p95_ms": 19.527,
-      "e2e_fps": 52.16
+      "preprocess_ms": 11.593,
+      "infer_only_ms": 8.944,
+      "e2e_latency_ms": 20.536,
+      "e2e_p95_ms": 23.11,
+      "e2e_fps": 48.69
     }
   }
 }

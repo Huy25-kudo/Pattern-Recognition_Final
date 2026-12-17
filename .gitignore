@@ -31,6 +31,7 @@ Thumbs.db
 data/
 runs_yolo/
 
-# Model weights (.pt)
+# Model weights (.pt) & external pretrained checkpoints
 *.pt
+saved_models/pretrained/
 

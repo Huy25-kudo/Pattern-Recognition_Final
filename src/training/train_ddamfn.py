@@ -64,13 +64,14 @@ from src.config import (
     RANDOM_SEED,
     REPORT_DIR,
     SPLITS_CSV,
+    TABULAR_CSV,
 )
-from src.data_loader import get_ddamfn_transforms
+from src.data_loader import get_ddamfn_transforms, get_image_paths
 from src.models.ddamfn_arch import AttentionLoss, DDAMFN, DDAMFNInferenceRunner
 from src.utils import _safe_print, save_report, set_seed
 
 DDAMFN_HISTORY_PATH = REPORT_DIR / "ddamfn" / "member3_ddamfn_history.json"
-EVALUATION_SPLIT_NAME = "DDAMFN-only driver-group holdout"
+EVALUATION_SPLIT_NAME = "Shared Subject-Disjoint split (data/splits.csv)"
 
 
 class DDAMFNImageDataset(Dataset):
@@ -112,79 +113,52 @@ def create_ddamfn_group_datasets(
     splits_csv: Path = SPLITS_CSV,
     seed: int = RANDOM_SEED,
 ) -> Tuple[DDAMFNImageDataset, DDAMFNImageDataset, DDAMFNImageDataset]:
-    """Tạo tập train/val/test không trùng tài xế, xác định (deterministic), chỉ cho DDAMFN.
+    """Nạp đúng tập train/val/test Subject-Disjoint dùng chung từ `data/images_aligned/` & `data/splits.csv`.
 
-    Thư mục ảnh dùng chung được chia ngẫu nhiên theo frame (rò rỉ tài xế). Tên file ảnh căn chỉnh
-    mã hóa chỉ số dòng gốc trong `splits.csv`, nên hàm này gán lại ảnh vào các tập theo tài xế
-    mà không thay đổi thư mục dùng chung hay dữ liệu của các mô hình khác.
+    Đảm bảo cả 3 mô hình (XGBoost, YOLO11n-cls, DDAMFN++) dùng chung 1 tập chia theo tài xế
+    (0% rò rỉ dữ liệu chéo, các tài xế đơn lớp như `f`, `t` luôn nằm trong `train`).
     """
     import pandas as pd
 
-    split_table = pd.read_csv(splits_csv)
-    split_table["_source_index"] = np.arange(len(split_table))
-    split_table = split_table.sort_values("image_path").reset_index(drop=True)
+    _ = seed  # Giữ tương thích chữ ký hàm
+    base_dir = Path(data_dir)
+    img_to_driver: Dict[str, str] = {}
 
-    image_by_name: Dict[str, Tuple[Path, int]] = {}
-    for folder_split in ("train", "val", "test"):
-        for label, class_folder in CLASS_FOLDER_NAMES.items():
-            class_dir = Path(data_dir) / folder_split / class_folder
-            if class_dir.exists():
-                for path in class_dir.iterdir():
-                    if path.is_file():
-                        image_by_name[path.name] = (path, int(label))
+    if Path(TABULAR_CSV).exists():
+        tab_df = pd.read_csv(TABULAR_CSV, usecols=["image_file", "subject_id"])
+        img_to_driver = dict(zip(tab_df["image_file"].astype(str), tab_df["subject_id"].astype(str)))
+    elif Path(splits_csv).exists():
+        sp_df = pd.read_csv(splits_csv).reset_index(drop=True)
+        for idx, row in sp_df.iterrows():
+            drv = (
+                str(row["subject_id"])
+                if "subject_id" in sp_df.columns and pd.notna(row["subject_id"])
+                else driver_group_from_path(str(row["image_path"]))
+            )
+            img_to_driver[f"{idx:06d}.jpg"] = drv
 
-    labels = split_table["label"].astype(int).tolist()
-    groups = [driver_group_from_path(p) for p in split_table["image_path"]]
-
-    n_groups = len(set(groups))
-    n_folds = min(7, n_groups)
-    if n_folds < 3:
-        raise ValueError(f"DDAMFN group split requires at least 3 drivers; got {n_groups}")
-    folds = list(
-        StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed).split(
-            range(len(split_table)), labels, groups
-        )
-    )
-    total = len(split_table)
-    overall_positive_rate = float(np.mean(labels))
-    best_pair: Optional[Tuple[int, int]] = None
-    best_cost = float("inf")
-    for val_fold, test_fold in combinations(range(n_folds), 2):
-        cost = 0.0
-        for fold_id in (val_fold, test_fold):
-            indices = folds[fold_id][1]
-            fold_rate = float(np.mean([labels[i] for i in indices]))
-            cost += (len(indices) / total - 0.15) ** 2
-            cost += 0.25 * abs(fold_rate - overall_positive_rate)
-        if cost < best_cost:
-            best_cost, best_pair = cost, (val_fold, test_fold)
-    assert best_pair is not None
-
-    assigned = ["train"] * len(split_table)
-    for fold_id, split_name in ((best_pair[0], "val"), (best_pair[1], "test")):
-        for sample_index in folds[fold_id][1]:
-            assigned[int(sample_index)] = split_name
-
-    grouped: Dict[str, List[Tuple[Path, int]]] = {"train": [], "val": [], "test": []}
-    grouped_ids: Dict[str, List[str]] = {"train": [], "val": [], "test": []}
-    for row_index, row in split_table.iterrows():
-        filename = f"{int(row['_source_index']):06d}.jpg"
-        item = image_by_name.get(filename)
-        if item is None:
-            continue  # preprocessing may have dropped unreadable/no-face images
-        image_path, image_label = item
-        label = int(row["label"])
-        if image_label != label:
-            raise ValueError(f"DDAMFN aligned label mismatch for {filename}")
-        split_name = assigned[row_index]
-        grouped[split_name].append((image_path, label))
-        grouped_ids[split_name].append(groups[row_index])
+    grouped: Dict[str, List[Tuple[Path, int]]] = {}
+    grouped_ids: Dict[str, List[str]] = {}
+    for split_name in ("train", "val", "test"):
+        samples = get_image_paths(base_dir, split=split_name)
+        if not samples:
+            raise RuntimeError(
+                f"Không có ảnh nào trong {base_dir / split_name}. "
+                "Hãy chạy prepare_dataset.py (hoặc 01_prepare_data.ipynb) trước."
+            )
+        grouped[split_name] = samples
+        grouped_ids[split_name] = [img_to_driver.get(p.name, p.stem) for p, _ in samples]
 
     split_groups = {name: set(ids) for name, ids in grouped_ids.items()}
-    if (split_groups["train"] & split_groups["val"] or
-            split_groups["train"] & split_groups["test"] or
-            split_groups["val"] & split_groups["test"]):
-        raise RuntimeError("Internal DDAMFN split error: driver overlap detected")
+    if (
+        (split_groups["train"] & split_groups["val"])
+        or (split_groups["train"] & split_groups["test"])
+        or (split_groups["val"] & split_groups["test"])
+    ):
+        raise RuntimeError(
+            "Phát hiện trùng lặp tài xế giữa train/val/test trong dữ liệu chia chung! "
+            "Hãy chạy: python -m src.training.prepare_dataset --resplit-only"
+        )
 
     return (
         DDAMFNImageDataset(grouped["train"], is_train=True, groups=grouped_ids["train"]),
@@ -198,10 +172,20 @@ def make_driver_balanced_sampler(
     num_samples: int,
     seed: int = RANDOM_SEED,
 ) -> WeightedRandomSampler:
-    """Mỗi cặp (tài xế, nhãn) có tổng xác suất được lấy mẫu bằng nhau trong một epoch."""
+    """
+    Cân bằng chính xác 50% Alert / 50% Drowsy, đồng thời chia đều trọng số giữa các tài xế
+    trong từng lớp (tránh tài xế đơn lớp `f`, `t` làm lệch tỷ lệ Drowsy > 50%).
+    """
     keys = [(g, int(lbl)) for g, (_, lbl) in zip(dataset.groups, dataset.samples)]
     counts = Counter(keys)
-    weights = torch.tensor([1.0 / counts[k] for k in keys], dtype=torch.double)
+    drivers_per_cls = {
+        lbl: max(1, len({g for g, c in counts.keys() if c == lbl}))
+        for lbl in (0, 1)
+    }
+    weights = torch.tensor(
+        [0.5 / (drivers_per_cls[c] * counts[(g, c)]) for g, c in keys],
+        dtype=torch.double,
+    )
     generator = torch.Generator().manual_seed(seed)
     return WeightedRandomSampler(weights, num_samples=num_samples, replacement=True, generator=generator)
 
@@ -253,11 +237,13 @@ def safe_roc_auc(y_true: List[int], y_prob: List[float]) -> float:
 def select_ddamfn_threshold(
     y_true: List[int],
     y_prob: List[float],
+    min_threshold: float = 0.25,
+    max_threshold: float = 0.75,
 ) -> Tuple[float, float]:
-    """Chọn ngưỡng quyết định trên tập Val theo balanced accuracy (không nhìn nhãn tập Test)."""
+    """Chọn ngưỡng quyết định trên tập Val theo balanced accuracy (giới hạn biên an toàn, không nhìn Test)."""
     y_true_arr = np.asarray(y_true, dtype=int)
     y_prob_arr = np.asarray(y_prob, dtype=float)
-    candidates = np.linspace(0.01, 0.99, 197)
+    candidates = np.linspace(min_threshold, max_threshold, 101)
     scored = [
         (balanced_accuracy_score(y_true_arr, y_prob_arr >= threshold), float(threshold))
         for threshold in candidates
@@ -268,7 +254,7 @@ def select_ddamfn_threshold(
         (threshold for score, threshold in scored if np.isclose(score, best_score)),
         key=lambda threshold: abs(threshold - 0.5),
     )
-    return best_threshold, float(best_score)
+    return round(float(best_threshold), 4), float(best_score)
 
 
 def _backbone_trainable_indices(model: DDAMFN, unfreeze_last_n: Optional[int]) -> List[int]:

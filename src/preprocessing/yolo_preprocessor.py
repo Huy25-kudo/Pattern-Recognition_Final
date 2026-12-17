@@ -615,6 +615,24 @@ class YOLOPreprocessor:
         if self.detector is not None and self.detector.is_available:
             det = self.detector.detect(frame_bgr)
             if det is not None:
+                use_mp_for_align = False
+                if mp_5pts is not None:
+                    mp_roll = self._compute_eye_roll_deg(mp_5pts)
+                    yn_roll = self._compute_eye_roll_deg(det["landmarks_5pts"])
+                    if (
+                        float(det.get("score", 0.0)) < 0.60
+                        or abs(mp_roll) >= 12.0
+                        or abs(mp_roll - yn_roll) >= 5.0
+                    ):
+                        use_mp_for_align = True
+                if use_mp_for_align and mp_5pts is not None:
+                    bbox = self.compute_square_bbox(frame_bgr.shape, pts)
+                    return self._transform_with_5pts(
+                        frame_bgr=frame_bgr,
+                        pts_5=mp_5pts,
+                        bbox=bbox,
+                        detector_name="mediapipe_tilt_align",
+                    )
                 return self._transform_with_5pts(
                     frame_bgr=frame_bgr,
                     pts_5=det["landmarks_5pts"],

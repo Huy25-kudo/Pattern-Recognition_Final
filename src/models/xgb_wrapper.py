@@ -33,6 +33,9 @@ class XGBDrowsinessWrapper(BaseDrowsinessModel):
         classes = list(getattr(self.pipeline, "classes_", [0, 1]))
         self._drowsy_col_idx = classes.index(1) if 1 in classes else 1
         self._expects_feature_names = hasattr(self.pipeline, "feature_names_in_")
+        self.decision_threshold = float(
+            np.clip(getattr(self.pipeline, "decision_threshold_", 0.50), 1e-4, 1.0 - 1e-4)
+        )
 
     def predict_drowsy_prob(self, processed_data: Dict[str, Any]) -> float:
         """
@@ -59,4 +62,9 @@ class XGBDrowsinessWrapper(BaseDrowsinessModel):
 
         proba = self.pipeline.predict_proba(features)
         drowsy_prob = float(proba[0, self._drowsy_col_idx])
+        if abs(self.decision_threshold - 0.50) > 1e-4:
+            p = float(np.clip(drowsy_prob, 1e-6, 1.0 - 1e-6))
+            th = self.decision_threshold
+            calibrated_logit = np.log(p / (1.0 - p)) - np.log(th / (1.0 - th))
+            drowsy_prob = float(1.0 / (1.0 + np.exp(-calibrated_logit)))
         return float(np.clip(drowsy_prob, 0.0, 1.0))

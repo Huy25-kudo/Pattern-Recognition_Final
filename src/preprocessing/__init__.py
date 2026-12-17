@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+import cv2
 import numpy as np
 
 from src.config import DDAMFN_IMG_SIZE, FACE_CROP_MARGIN, YOLO_IMG_SIZE
@@ -36,6 +37,36 @@ __all__ = [
     "DDAMFNPreprocessor",
     "FaceProcessor",
 ]
+
+
+def enhance_low_light_bgr(
+    frame_bgr: np.ndarray,
+    dark_luma_threshold: float = 75.0,
+    target_luma: float = 108.0,
+) -> np.ndarray:
+    """
+    Tự động bù sáng cục bộ (Adaptive Gamma + LAB CLAHE nhẹ) CHỈ KHI khung hình quá tối
+    (độ sáng trung bình < 75/255). Khung hình đủ sáng được giữ nguyên 100% (no-op) để
+    không làm thay đổi phân phối dữ liệu huấn luyện chuẩn.
+    """
+    if frame_bgr is None or frame_bgr.size == 0:
+        return frame_bgr
+    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    mean_luma = float(gray.mean())
+    if mean_luma >= dark_luma_threshold:
+        return frame_bgr
+
+    safe_luma = max(mean_luma, 14.0)
+    gamma = float(np.clip(np.log(target_luma / 255.0) / np.log(safe_luma / 255.0), 0.40, 0.95))
+    lut = np.power(np.arange(256, dtype=np.float32) / 255.0, gamma) * 255.0
+    lut_u8 = np.clip(lut, 0.0, 255.0).astype(np.uint8)
+    bright = cv2.LUT(frame_bgr, lut_u8)
+
+    lab = cv2.cvtColor(bright, cv2.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+    l_eq = clahe.apply(l_ch)
+    return cv2.cvtColor(cv2.merge([l_eq, a_ch, b_ch]), cv2.COLOR_LAB2BGR)
 
 
 class FaceProcessor:
@@ -81,14 +112,18 @@ class FaceProcessor:
         }
 
     def process(self, frame_bgr: Optional[np.ndarray]) -> Dict[str, Any]:
-        """Chạy MediaPipe 1 lần rồi ủy quyền cho 3 bộ tiền xử lý riêng của từng mô hình."""
-        pts = self.extractor.extract(frame_bgr)
-        if pts is None or frame_bgr is None:
+        """Chạy MediaPipe 1 lần (kèm bù sáng tự động nếu phòng quá tối) rồi ủy quyền cho 3 bộ tiền xử lý."""
+        if frame_bgr is None or frame_bgr.size == 0:
             return self._empty_result()
 
-        tab_out = self.tabular.transform(frame_bgr, pts)
-        yolo_out = self.yolo.transform(frame_bgr, pts)
-        ddamfn_out = self.ddamfn.transform(frame_bgr, pts)
+        work_bgr = enhance_low_light_bgr(frame_bgr)
+        pts = self.extractor.extract(work_bgr)
+        if pts is None:
+            return self._empty_result()
+
+        tab_out = self.tabular.transform(work_bgr, pts)
+        yolo_out = self.yolo.transform(work_bgr, pts)
+        ddamfn_out = self.ddamfn.transform(work_bgr, pts)
 
         return {
             "face_detected": True,

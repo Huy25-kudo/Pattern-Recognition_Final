@@ -79,13 +79,28 @@ def compute_mar(pts: np.ndarray) -> float:
     return (vertical_sum / len(MOUTH_VERTICAL_PAIRS)) / (horizontal + 1e-6)
 
 
+def _normalize_euler_angle(angle_deg: float) -> float:
+    """
+    Khử hiện tượng lật biên ±180° từ cv2.RQDecomp3x3 / solvePnP và chuẩn hóa góc về [-90°, +90°].
+    Ví dụ: -177° -> +3°, +176° -> -4°.
+    """
+    if not np.isfinite(angle_deg):
+        return 0.0
+    a = ((float(angle_deg) + 180.0) % 360.0) - 180.0
+    if a > 90.0:
+        a -= 180.0
+    elif a < -90.0:
+        a += 180.0
+    return float(np.clip(a, -90.0, 90.0))
+
+
 def compute_head_pose(pts: np.ndarray, img_w: int, img_h: int) -> Tuple[float, float, float]:
     """
     Ước lượng góc xoay đầu (Pitch, Yaw, Roll — đơn vị độ) bằng Perspective-n-Point (PnP).
 
     Quy ước hệ trục 3D khớp trực tiếp với hệ tọa độ ảnh OpenCV (+X phải, +Y xuống, +Z vào sâu),
-    nên khi nhìn thẳng cả 3 góc (Pitch, Yaw, Roll) đều dao động quanh `0°` mà không bị lật
-    qua biên `±180°`.
+    kèm khởi tạo nghiệm chính diện (`useExtrinsicGuess=True`) và chuẩn hóa góc về `[-90°, +90°]`
+    để loại bỏ hoàn toàn hiện tượng lật biên `±180°` ở cả Pitch lẫn Roll.
     """
     if img_w <= 0 or img_h <= 0:
         return 0.0, 0.0, 0.0
@@ -102,19 +117,35 @@ def compute_head_pose(pts: np.ndarray, img_w: int, img_h: int) -> Tuple[float, f
     )
     dist_coeffs = np.zeros((4, 1), dtype=np.float64)
 
-    success, rotation_vec, _ = cv2.solvePnP(
+    init_rvec = np.zeros((3, 1), dtype=np.float64)
+    init_tvec = np.array([[0.0], [0.0], [1000.0]], dtype=np.float64)
+    success, rotation_vec, translation_vec = cv2.solvePnP(
         MODEL_3D_POINTS,
         image_2d_points,
         camera_matrix,
         dist_coeffs,
+        rvec=init_rvec,
+        tvec=init_tvec,
+        useExtrinsicGuess=True,
         flags=cv2.SOLVEPNP_ITERATIVE,
     )
-    if not success:
-        return 0.0, 0.0, 0.0
+    if not success or float(translation_vec[2, 0]) <= 0.0:
+        success, rotation_vec, translation_vec = cv2.solvePnP(
+            MODEL_3D_POINTS,
+            image_2d_points,
+            camera_matrix,
+            dist_coeffs,
+            flags=cv2.SOLVEPNP_ITERATIVE,
+        )
+        if not success:
+            return 0.0, 0.0, 0.0
 
     rmat, _ = cv2.Rodrigues(rotation_vec)
     angles, _, _, _, _, _ = cv2.RQDecomp3x3(rmat)
-    return float(angles[0]), float(angles[1]), float(angles[2])
+    pitch = _normalize_euler_angle(float(angles[0]))
+    yaw = _normalize_euler_angle(float(angles[1]))
+    roll = _normalize_euler_angle(float(angles[2]))
+    return pitch, yaw, roll
 
 
 class TabularPreprocessor:

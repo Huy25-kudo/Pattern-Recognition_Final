@@ -28,6 +28,46 @@ router = APIRouter(tags=["Real-Time Streaming"])
 MAX_WS_IMAGE_BYTES = 4 * 1024 * 1024  # Giới hạn 4 MB / khung hình WebSocket
 
 
+def _apply_realtime_biometric_safety(model_prob: float, processed: Dict[str, Any]) -> float:
+    """
+    Lớp an toàn sinh trắc học dùng chung đồng đều cho MỌI mô hình trong chế độ giám sát webcam
+    real-time (/ws/detect) — KHÔNG bao giờ ép buồn ngủ khi mắt đang mở (kể cả khi nghiêng đầu);
+    chỉ nâng sàn xác suất khi CẢ 2 MẮT thực sự nhắm chặt hoặc ngáp sâu rõ rệt.
+    """
+    ear = float(processed.get("ear", 0.0) or 0.0)
+    ear_l = float(processed.get("ear_left", ear) or ear)
+    ear_r = float(processed.get("ear_right", ear) or ear)
+    max_ear = max(ear_l, ear_r) if (ear_l > 0.0 and ear_r > 0.0) else ear
+    mar = float(processed.get("mar", 0.0) or 0.0)
+    abs_roll = abs(float(processed.get("roll", 0.0) or 0.0))
+    abs_pitch = abs(float(processed.get("pitch", 0.0) or 0.0))
+
+    bio_floor = 0.0
+    if ear > 0.0:
+        # 1. Cả 2 mắt nhắm chặt rõ rệt (EAR < 0.19 và không có mắt nào mở > 0.215)
+        if ear < 0.19 and max_ear < 0.215:
+            t = min(1.0, max(0.0, (0.19 - ear) / 0.06))
+            bio_floor = max(bio_floor, 0.62 + 0.30 * t)
+
+        # 2. Cả 2 mắt nhắm trên webcam tối/nghiêng sâu (EAR < 0.225 & max_ear < 0.235) kèm nghiêng/gục đầu mạnh
+        if ear < 0.225 and max_ear < 0.235 and (abs_roll >= 30.0 or abs_pitch >= 24.0):
+            eye_t = min(1.0, max(0.0, (0.225 - ear) / 0.055))
+            pose_t = min(1.0, max(0.0, max(abs_roll - 30.0, abs_pitch - 24.0) / 18.0))
+            bio_floor = max(bio_floor, 0.62 + 0.26 * (0.55 * eye_t + 0.45 * pose_t))
+
+    # 3. Ngáp sâu rõ rệt (MAR môi trong >= 0.28)
+    if mar >= 0.28:
+        yawn_t = min(1.0, (mar - 0.28) / 0.15)
+        bio_floor = max(bio_floor, 0.68 + 0.20 * yawn_t)
+
+    # 4. Chống báo động giả khi chỉ nghiêng đầu (|Roll| >= 20°, vượt ngoài miền tập DDD)
+    #    nhưng mắt vẫn MỞ RÕ (EAR >= 0.25 & max_ear >= 0.265) và KHÔNG ngáp (MAR < 0.18)
+    if bio_floor == 0.0 and ear >= 0.25 and max_ear >= 0.265 and mar < 0.18 and abs_roll >= 20.0:
+        model_prob = model_prob * 0.45
+
+    return float(min(1.0, max(model_prob, bio_floor)))
+
+
 def _run_ws_frame_inference(
     face_processor: FaceProcessor,
     image_b64: str,
@@ -49,6 +89,7 @@ def _run_ws_frame_inference(
     if face_detected and active_model is not None:
         try:
             drowsy_prob = float(active_model.predict_drowsy_prob(processed))
+            drowsy_prob = _apply_realtime_biometric_safety(drowsy_prob, processed)
         except Exception as exc:
             logger.warning("Lỗi suy luận mô hình [%s]: %s", active_model_id, exc)
             warning_msg = f"Lỗi suy luận: {exc}"

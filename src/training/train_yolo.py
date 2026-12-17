@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import copy
 from datetime import datetime
+import gc
 import math
 import os
 from pathlib import Path
@@ -617,68 +618,6 @@ class PerTileAntiShortcutTransform:
             grad = np.clip(1.0 + strength * np.exp(-3.5 * (dist ** 2)), 0.50, 1.40)[..., None]
         return np.clip(t.astype(np.float32) * grad, 0.0, 255.0).astype(np.uint8)
 
-    def _augment_region(self, t: np.ndarray) -> np.ndarray:
-        """Áp dụng affine + bóng tối cục bộ + blur/sharpness + gamma/noise độc lập cho 1 vùng ROI."""
-        rh, rw = t.shape[:2]
-        # 1. Per-region anisotropic affine (±14° chịu nghiêng đầu dư + biến thiên tỷ lệ dọc/ngang)
-        if random.random() < 0.78:
-            ang = random.uniform(-14.0, 14.0)
-            sx = random.uniform(0.92, 1.12)
-            sy = random.uniform(0.84, 1.14)
-            tx = random.uniform(-0.06, 0.06) * rw
-            ty = random.uniform(-0.06, 0.06) * rh
-            cx, cy = rw / 2.0, rh / 2.0
-            rad = math.radians(ang)
-            c_a, s_a = math.cos(rad), math.sin(rad)
-            a00, a01 = c_a * sx, -s_a * sy
-            a10, a11 = s_a * sx, c_a * sy
-            mat = np.array(
-                [
-                    [a00, a01, cx - (a00 * cx + a01 * cy) + tx],
-                    [a10, a11, cy - (a10 * cx + a11 * cy) + ty],
-                ],
-                dtype=np.float32,
-            )
-            t = cv2.warpAffine(t, mat, (rw, rh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
-
-        # 2. Giả lập bóng tối hốc mắt / lệch sáng hướng (giảm FPR trên mắt tối)
-        if random.random() < 0.55:
-            t = self._add_local_shadow(t)
-
-        # 3. Phá vỡ shortcut độ sắc nét / giả lập webcam laptop độ phân giải mềm
-        r_blur = random.random()
-        if r_blur < 0.30:
-            k = random.choice([3, 5])
-            t = cv2.GaussianBlur(t, (k, k), sigmaX=random.uniform(0.4, 1.8))
-        elif r_blur < 0.60:
-            ds_w = random.randint(22, max(24, min(60, rw)))
-            ds_h = random.randint(max(14, min(22, rh)), max(16, min(60, rh)))
-            t = cv2.resize(
-                cv2.resize(t, (ds_w, ds_h), interpolation=cv2.INTER_AREA),
-                (rw, rh),
-                interpolation=cv2.INTER_LINEAR,
-            )
-        elif r_blur < 0.72:
-            blurred = cv2.GaussianBlur(t, (0, 0), sigmaX=1.0)
-            t = cv2.addWeighted(t, 1.35, blurred, -0.35, 0)
-
-        # 4. Gamma + Contrast + Brightness jitter
-        if random.random() < 0.85:
-            f = t.astype(np.float32) / 255.0
-            gamma = random.uniform(0.65, 1.50)
-            f = np.power(np.clip(f, 1e-4, 1.0), gamma)
-            alpha = random.uniform(0.75, 1.30)
-            beta = random.uniform(-0.12, 0.12)
-            f = np.clip((f - 0.5) * alpha + 0.5 + beta, 0.0, 1.0)
-            t = (f * 255.0).astype(np.uint8)
-
-        # 5. Nhiễu cảm biến nhẹ
-        if random.random() < 0.30:
-            noise = np.random.normal(0.0, random.uniform(3.0, 10.0), t.shape)
-            t = np.clip(t.astype(np.float32) + noise, 0.0, 255.0).astype(np.uint8)
-
-        return t
-
     def __call__(self, img: Any) -> torch.Tensor:
         if img.size != (self.img_size, self.img_size):
             img = img.resize((self.img_size, self.img_size), Image.BILINEAR)
@@ -691,20 +630,69 @@ class PerTileAntiShortcutTransform:
 
         h, w = arr.shape[:2]
         hh, hw = h // 2, w // 2
-        tl = self._augment_region(arr[:hh, :hw])
-        tr = self._augment_region(arr[:hh, hw:])
-        bl = self._augment_region(arr[hh:, :hw])
-        br_raw = arr[hh:, hw:]
-        if self.dual_eyelid_br:
-            # Xoay/biến đổi RIÊNG từng dải mí trên (mắt trái) và dưới (mắt phải) để không trộn ranh giới giữa 2 mí
-            mid = br_raw.shape[0] // 2
-            br_top = self._augment_region(br_raw[:mid])
-            br_bot = self._augment_region(br_raw[mid:])
-            br = np.vstack([br_top, br_bot])
-        else:
-            br = self._augment_region(br_raw)
+        tiles = [arr[:hh, :hw], arr[:hh, hw:], arr[hh:, :hw], arr[hh:, hw:]]
+        aug_tiles: List[np.ndarray] = []
 
-        grid_out = np.vstack([np.hstack([tl, tr]), np.hstack([bl, br])])
+        for t in tiles:
+            # 1. Per-tile anisotropic affine (±14° chịu nghiêng đầu dư + biến thiên tỷ lệ dọc/ngang mắt Á-Âu)
+            if random.random() < 0.78:
+                ang = random.uniform(-14.0, 14.0)
+                sx = random.uniform(0.92, 1.12)
+                sy = random.uniform(0.84, 1.14)
+                tx = random.uniform(-0.06, 0.06) * hw
+                ty = random.uniform(-0.06, 0.06) * hh
+                cx, cy = hw / 2.0, hh / 2.0
+                rad = math.radians(ang)
+                c_a, s_a = math.cos(rad), math.sin(rad)
+                a00, a01 = c_a * sx, -s_a * sy
+                a10, a11 = s_a * sx, c_a * sy
+                mat = np.array(
+                    [
+                        [a00, a01, cx - (a00 * cx + a01 * cy) + tx],
+                        [a10, a11, cy - (a10 * cx + a11 * cy) + ty],
+                    ],
+                    dtype=np.float32,
+                )
+                t = cv2.warpAffine(t, mat, (hw, hh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+
+            # 2. Giả lập bóng tối hốc mắt / lệch sáng hướng (giảm FPR trên mắt tối)
+            if random.random() < 0.55:
+                t = self._add_local_shadow(t)
+
+            # 3. Phá vỡ shortcut độ sắc nét / giả lập webcam laptop độ phân giải mềm (22-60px)
+            r_blur = random.random()
+            if r_blur < 0.30:
+                k = random.choice([3, 5])
+                t = cv2.GaussianBlur(t, (k, k), sigmaX=random.uniform(0.4, 1.8))
+            elif r_blur < 0.60:
+                ds = random.randint(22, 60)
+                t = cv2.resize(
+                    cv2.resize(t, (ds, ds), interpolation=cv2.INTER_AREA),
+                    (hw, hh),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+            elif r_blur < 0.72:
+                blurred = cv2.GaussianBlur(t, (0, 0), sigmaX=1.0)
+                t = cv2.addWeighted(t, 1.35, blurred, -0.35, 0)
+
+            # 3. Gamma + Contrast + Brightness jitter
+            if random.random() < 0.85:
+                f = t.astype(np.float32) / 255.0
+                gamma = random.uniform(0.65, 1.50)
+                f = np.power(np.clip(f, 1e-4, 1.0), gamma)
+                alpha = random.uniform(0.75, 1.30)
+                beta = random.uniform(-0.12, 0.12)
+                f = np.clip((f - 0.5) * alpha + 0.5 + beta, 0.0, 1.0)
+                t = (f * 255.0).astype(np.uint8)
+
+            # 4. Nhiễu cảm biến nhẹ
+            if random.random() < 0.30:
+                noise = np.random.normal(0.0, random.uniform(3.0, 10.0), t.shape)
+                t = np.clip(t.astype(np.float32) + noise, 0.0, 255.0).astype(np.uint8)
+
+            aug_tiles.append(t)
+
+        grid_out = np.vstack([np.hstack([aug_tiles[0], aug_tiles[1]]), np.hstack([aug_tiles[2], aug_tiles[3]])])
         tensor = self._to_tensor(Image.fromarray(grid_out))
         if self.erasing > 0.0 and random.random() < self.erasing:
             tensor = self._random_erasing(tensor)
@@ -881,81 +869,10 @@ def _build_subject_balanced_dataset(
     return work_dir, info
 
 
-def _recompute_bn_stats(
-    net: torch.nn.Module,
-    sample_paths: Sequence[Path],
-    img_size: int = YOLO_IMG_SIZE,
-    device: Optional[torch.device] = None,
-    batch_size: int = 64,
-    max_samples: int = 1024,
-) -> None:
-    """
-    Cập nhật lại thống kê BatchNorm (running_mean, running_var) sau khi trung bình trọng số
-    (Model Soup / SWA) bằng một lượt forward pass không gradient trên tập Train.
-    """
-    if not sample_paths:
-        return
-    bn_layers = [m for m in net.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
-    if not bn_layers:
-        return
-
-    dev = device if device is not None else next(net.parameters()).device
-    orig_dtype = next(net.parameters()).dtype
-    was_training = net.training
-    net.to(dev).float()
-
-    momenta: Dict[torch.nn.Module, Optional[float]] = {}
-    for m in bn_layers:
-        m.reset_running_stats()
-        momenta[m] = m.momentum
-        m.momentum = None  # Dùng cumulative moving average chính xác như torch.optim.swa_utils.update_bn
-
-    chosen = list(sample_paths)
-    if len(chosen) > max_samples:
-        step_idx = np.linspace(0, len(chosen) - 1, max_samples, dtype=int)
-        chosen = [chosen[i] for i in step_idx]
-
-    net.train()
-    with torch.no_grad():
-        for start in range(0, len(chosen), batch_size):
-            batch_imgs: List[np.ndarray] = []
-            for p in chosen[start : start + batch_size]:
-                im = cv2.imread(str(p))
-                if im is None:
-                    continue
-                if im.shape[:2] != (img_size, img_size):
-                    im = cv2.resize(im, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
-                batch_imgs.append(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
-            if len(batch_imgs) < 2:
-                continue
-            arr = np.stack(batch_imgs, axis=0)
-            t_in = torch.from_numpy(arr).permute(0, 3, 1, 2).to(dev, non_blocking=True).float().div_(255.0)
-            _ = net(t_in)
-
-    for m, mom in momenta.items():
-        m.momentum = mom
-    net.to(dtype=orig_dtype)
-    if not was_training:
-        net.eval()
-
-
-def _build_model_soup_checkpoint(
-    ckpt_paths: Sequence[Path],
-    out_path: Path,
-    bn_data_dir: Optional[Path] = None,
-    img_size: int = YOLO_IMG_SIZE,
-    device: Optional[torch.device] = None,
-) -> Path:
-    """
-    Trung bình trọng số (Uniform Model Soup / SWA) từ top-K checkpoint Ultralytics
-    kèm tái tính thống kê BatchNorm (`_recompute_bn_stats`) trên tập Train để đảm bảo tính hợp lệ toán học.
-    """
+def _build_model_soup_checkpoint(ckpt_paths: Sequence[Path], out_path: Path) -> Path:
+    """Trung bình trọng số (Uniform Model Soup / SWA) từ top-K checkpoint Ultralytics để giảm phương sai."""
     ckpts = [torch.load(p, map_location="cpu", weights_only=False) for p in ckpt_paths]
     base = copy.deepcopy(ckpts[0])
-    train_sample_paths: List[Path] = []
-    if bn_data_dir is not None and Path(bn_data_dir).exists():
-        train_sample_paths = [p for p, _ in get_image_paths(Path(bn_data_dir), split="train")]
-
     for key in ("model", "ema"):
         if base.get(key) is None:
             continue
@@ -969,14 +886,6 @@ def _build_model_soup_checkpoint(
             else:
                 sd_avg[k] = v
         base[key].load_state_dict(sd_avg)
-        if train_sample_paths:
-            _recompute_bn_stats(
-                base[key],
-                sample_paths=train_sample_paths,
-                img_size=img_size,
-                device=device,
-            )
-            base[key].cpu()
     torch.save(base, out_path)
     return out_path
 
@@ -1247,6 +1156,7 @@ def train_yolo_model(
     use_tta: bool = True,
     tune_threshold: bool = True,
     threshold: float = 0.50,
+    amp: bool = True,
     img_size: int = YOLO_IMG_SIZE,
     data_dir: Path = IMAGES_RGB_DIR,
     output_path: Path = MEMBER2_MODEL_PATH,
@@ -1348,26 +1258,58 @@ def train_yolo_model(
         "path": PROJECT_ROOT / "runs_yolo" / "member2_yolo11n_cls" / "weights" / "best_subject.pt",
     }
 
-    # Nạp sẵn tập Val vào RAM (ảnh xám 224x224 uint8 ~300MB) để chấm Subject-wise <1s/epoch, tránh lỗi DataLoader worker
-    val_eval_cache: Dict[str, Any] = {"imgs": None, "ys": [], "subjs": []}
+    # Lưu danh sách đường dẫn tập Val (streaming theo lô 128 ảnh để tiết kiệm ~640MB RAM peak trên Windows)
+    val_eval_cache: Dict[str, Any] = {"paths": [], "ys": [], "subjs": []}
     if img_to_subj:
         raw_val_samples = get_image_paths(Path(data_dir), split="val")
-        v_imgs: List[np.ndarray] = []
+        v_paths: List[str] = []
         v_ys: List[int] = []
         v_subjs: List[str] = []
         for vp, vlbl in raw_val_samples:
-            im_g = cv2.imread(str(vp), cv2.IMREAD_GRAYSCALE)
-            if im_g is None:
+            if not vp.exists():
                 continue
-            if im_g.shape != (img_size, img_size):
-                im_g = cv2.resize(im_g, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
-            v_imgs.append(im_g)
+            v_paths.append(str(vp))
             v_ys.append(int(vlbl))
             v_subjs.append(img_to_subj.get(vp.name, "unk"))
-        if v_imgs:
-            val_eval_cache["imgs"] = np.stack(v_imgs, axis=0)
+        if v_paths:
+            val_eval_cache["paths"] = v_paths
             val_eval_cache["ys"] = v_ys
             val_eval_cache["subjs"] = v_subjs
+
+    def _eval_val_probs_streaming(net: torch.nn.Module, eval_dev: Any) -> Tuple[List[float], List[int], List[str]]:
+        probs_all: List[float] = []
+        ys_valid: List[int] = []
+        subjs_valid: List[str] = []
+        v_paths_list = val_eval_cache["paths"]
+        v_ys_list = val_eval_cache["ys"]
+        v_subjs_list = val_eval_cache["subjs"]
+        chunk_size = 64
+        chunk_buf = np.empty((chunk_size, img_size, img_size), dtype=np.uint8)
+        with torch.no_grad():
+            for start in range(0, len(v_paths_list), chunk_size):
+                cnt = 0
+                batch_ys: List[int] = []
+                batch_subjs: List[str] = []
+                for idx_i in range(start, min(start + chunk_size, len(v_paths_list))):
+                    im_g = cv2.imread(v_paths_list[idx_i], cv2.IMREAD_GRAYSCALE)
+                    if im_g is None:
+                        continue
+                    if im_g.shape != (img_size, img_size):
+                        im_g = cv2.resize(im_g, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
+                    chunk_buf[cnt] = im_g
+                    cnt += 1
+                    batch_ys.append(v_ys_list[idx_i])
+                    batch_subjs.append(v_subjs_list[idx_i])
+                if cnt == 0:
+                    continue
+                t_ch = torch.from_numpy(chunk_buf[:cnt]).to(eval_dev, non_blocking=True).float().div_(255.0)
+                t_ch = t_ch.unsqueeze(1).expand(-1, 3, -1, -1).contiguous()
+                out = net(t_ch)
+                pr = out[0] if isinstance(out, (tuple, list)) else out.softmax(1)
+                probs_all.extend(pr[:, 1].detach().cpu().numpy().tolist())
+                ys_valid.extend(batch_ys)
+                subjs_valid.extend(batch_subjs)
+        return probs_all, ys_valid, subjs_valid
 
     def _on_train_start(trainer: Any) -> None:
         if use_multi_roi_aug:
@@ -1416,28 +1358,19 @@ def train_yolo_model(
         lr_dict = getattr(trainer, "lr", {}) or {}
         cur_lr = float(lr_dict.get("lr/pg0", learning_rate)) if isinstance(lr_dict, dict) else float("nan")
 
-        # Đánh giá Subject-wise trên tập Val (in-memory, <1s) để chọn Best Checkpoint công bằng theo từng người
+        # Đánh giá Subject-wise trên tập Val (streaming theo lô 128 ảnh) để chọn Best Checkpoint công bằng theo từng người
         val_subj_auc = float("nan")
         val_subj_bacc = float("nan")
         per_subj_str = ""
-        if val_eval_cache["imgs"] is not None:
+        if val_eval_cache["paths"]:
             net = trainer.ema.ema if getattr(trainer, "ema", None) is not None else trainer.model
             was_training = net.training
             net.eval()
-            probs_all: List[float] = []
-            v_arr = val_eval_cache["imgs"]
-            with torch.no_grad():
-                for start in range(0, len(v_arr), 128):
-                    chunk = v_arr[start : start + 128]
-                    t_ch = torch.from_numpy(chunk).to(trainer.device, non_blocking=True).float().div_(255.0)
-                    t_ch = t_ch.unsqueeze(1).expand(-1, 3, -1, -1).contiguous()
-                    out = net(t_ch)
-                    pr = out[0] if isinstance(out, (tuple, list)) else out.softmax(1)
-                    probs_all.extend(pr[:, 1].detach().cpu().numpy().tolist())
+            probs_all, ys_valid, subjs_valid = _eval_val_probs_streaming(net, trainer.device)
             if was_training:
                 net.train()
 
-            df_v = pd.DataFrame({"subj": val_eval_cache["subjs"], "y": val_eval_cache["ys"], "p": probs_all})
+            df_v = pd.DataFrame({"subj": subjs_valid, "y": ys_valid, "p": probs_all})
             s_aucs: Dict[str, float] = {}
             s_baccs: Dict[str, float] = {}
             for sid, g in df_v.groupby("subj"):
@@ -1480,9 +1413,13 @@ def train_yolo_model(
         )
         print(log_line)
         live_logs.append(log_line)
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     yolo_model.add_callback("on_fit_epoch_end", _on_fit_epoch_end)
 
+    gc.collect()
     try:
         train_results = yolo_model.train(
             data=str(train_data_dir),
@@ -1502,6 +1439,8 @@ def train_yolo_model(
             flipud=0.0,
             erasing=erasing,
             patience=patience,
+            amp=bool(amp),
+            plots=False,
             workers=0 if platform.system() == "Windows" else 4,
             device=target_device,
             seed=seed,
@@ -1525,30 +1464,15 @@ def train_yolo_model(
 
     # Top-K Model Soup (trung bình trọng số top-K epoch tốt nhất theo Val Subject-wise)
     selected_pt = best_subj_pt if best_subj_pt.exists() else best_pt_path
-    if use_model_soup and len(epoch_ckpts) >= 2 and val_eval_cache["imgs"] is not None:
+    if use_model_soup and len(epoch_ckpts) >= 2 and val_eval_cache["paths"]:
         ranked_ckpts = sorted(epoch_ckpts, key=lambda x: x[0], reverse=True)[: max(2, int(soup_top_k))]
         soup_pt = run_dir / "weights" / "best_soup.pt"
-        eval_dev = torch.device(f"cuda:{target_device}" if str(target_device).isdigit() and torch.cuda.is_available() else "cpu")
-        _build_model_soup_checkpoint(
-            [p for _, _, _, p in ranked_ckpts],
-            soup_pt,
-            bn_data_dir=Path(data_dir),
-            img_size=img_size,
-            device=eval_dev,
-        )
+        _build_model_soup_checkpoint([p for _, _, _, p in ranked_ckpts], soup_pt)
         m_soup = YOLO(str(soup_pt))
+        eval_dev = torch.device(f"cuda:{target_device}" if str(target_device).isdigit() and torch.cuda.is_available() else "cpu")
         m_soup.model.to(eval_dev).eval()
-        v_arr = val_eval_cache["imgs"]
-        probs_soup: List[float] = []
-        with torch.no_grad():
-            for start in range(0, len(v_arr), 128):
-                chunk = v_arr[start : start + 128]
-                t_ch = torch.from_numpy(chunk).to(eval_dev, non_blocking=True).float().div_(255.0)
-                t_ch = t_ch.unsqueeze(1).expand(-1, 3, -1, -1).contiguous()
-                out = m_soup.model(t_ch)
-                pr = out[0] if isinstance(out, (tuple, list)) else out.softmax(1)
-                probs_soup.extend(pr[:, 1].detach().cpu().numpy().tolist())
-        df_vs = pd.DataFrame({"subj": val_eval_cache["subjs"], "y": val_eval_cache["ys"], "p": probs_soup})
+        probs_soup, ys_soup, subjs_soup = _eval_val_probs_streaming(m_soup.model, eval_dev)
+        df_vs = pd.DataFrame({"subj": subjs_soup, "y": ys_soup, "p": probs_soup})
         s_aucs_s = [float(roc_auc_score(g["y"], g["p"])) for _, g in df_vs.groupby("subj") if g["y"].nunique() > 1]
         s_baccs_s = [float(balanced_accuracy_score(g["y"], (g["p"] >= 0.5).astype(int))) for _, g in df_vs.groupby("subj") if g["y"].nunique() > 1]
         if s_aucs_s:
@@ -2054,6 +1978,7 @@ def main() -> None:
     parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--per-subj", type=int, default=180)
     parser.add_argument("--weights", type=str, default="yolo11n-cls.pt")
+    parser.add_argument("--no-amp", action="store_true", help="Tắt AMP check để tiết kiệm bộ nhớ commit trên Windows")
     args = parser.parse_args()
 
     res = train_yolo_model(
@@ -2066,6 +1991,7 @@ def main() -> None:
         patience=args.patience,
         per_subj_per_cls=args.per_subj,
         pretrained_weights=args.weights,
+        amp=not args.no_amp,
     )
     print("\n--- TÓM TẮT THỜI GIAN HUẤN LUYỆN ---")
     print(res["train_summary_df"].to_string(index=False))

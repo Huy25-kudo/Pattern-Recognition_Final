@@ -1,6 +1,6 @@
 ============================================================================================
-[START] HUẤN LUYỆN MODEL 2 — YOLO11-CLS ANTI-SHORTCUT (yolo11n-cls.pt)
-  Thời gian bắt đầu : 2026-12-17 08:44:20
+[START] HUẤN LUYỆN MODEL 2 — YOLO11-CLS ANTI-SHORTCUT (notebooks/yolo11n-cls.pt)
+  Thời gian bắt đầu : 2026-12-18 05:44:56
   Thiết bị          : CUDA:0 (NVIDIA GeForce RTX 3050 Laptop GPU)
   Cấu hình          : epochs=10, batch=32, opt=AdamW, lr0=0.00015, dropout=0.5, wd=0.01, ls=0.1, warmup=1.0, freeze=None, imgsz=224, patience=8, tta=True, tune_th=True, seed=42
   Thư mục dữ liệu   : D:\PR\Pattern-Recognition_Final\data\images_rgb
@@ -9,22 +9,22 @@
 ============================================================================================
 [AUGMENTATION] Per-Tile Anti-Shortcut Transforms (TileSafeFlip=0.5, PerTileAnisoAffine=±14°/sy0.84-1.14, LocalShadow=0.55, WebcamBlur22-60px, Gamma/Contrast/Noise, Erasing=0.25)
 [LOSS] Kích hoạt LabelSmoothingClassificationLoss (label_smoothing=0.1)
-[Epoch 01/10] tr_loss=0.4258 | val_loss=0.4950 | val_acc=0.8040 | val_subj_auc=0.8879 | val_subj_bacc=0.6844 | lr=0.000149 | time=95.4s | elapsed=01:35.37 [a:0.993 p:0.959 u:0.860 v:0.739] ★
-[Epoch 02/10] tr_loss=0.2879 | val_loss=0.4062 | val_acc=0.8356 | val_subj_auc=0.9291 | val_subj_bacc=0.7238 | lr=0.000147 | time=71.9s | elapsed=02:47.27 [a:0.993 p:0.963 u:0.897 v:0.864] ★
-[Epoch 03/10] tr_loss=0.2667 | val_loss=0.4178 | val_acc=0.8338 | val_subj_auc=0.9342 | val_subj_bacc=0.7449 | lr=0.000136 | time=78.1s | elapsed=04:05.34 [a:0.974 p:0.960 u:0.913 v:0.891] ★
-[Epoch 04/10] tr_loss=0.2455 | val_loss=0.4273 | val_acc=0.8040 | val_subj_auc=0.9272 | val_subj_bacc=0.6859 | lr=0.000121 | time=71.1s | elapsed=05:16.48 [a:0.975 p:0.948 u:0.891 v:0.895]
-[Epoch 05/10] tr_loss=0.2392 | val_loss=0.4024 | val_acc=0.8312 | val_subj_auc=0.9178 | val_subj_bacc=0.7190 | lr=0.000101 | time=68.3s | elapsed=06:24.83 [a:0.989 p:0.948 u:0.910 v:0.824]
-[Epoch 06/10] tr_loss=0.2325 | val_loss=0.3956 | val_acc=0.8257 | val_subj_auc=0.9288 | val_subj_bacc=0.7156 | lr=0.000079 | time=68.2s | elapsed=07:33.03 [a:0.975 p:0.952 u:0.916 v:0.872]
-[Epoch 07/10] tr_loss=0.2324 | val_loss=0.4056 | val_acc=0.8160 | val_subj_auc=0.9204 | val_subj_bacc=0.7164 | lr=0.000057 | time=68.1s | elapsed=08:41.12 [a:0.987 p:0.951 u:0.915 v:0.829]
-[Epoch 08/10] tr_loss=0.2291 | val_loss=0.4083 | val_acc=0.8146 | val_subj_auc=0.9216 | val_subj_bacc=0.7310 | lr=0.000037 | time=68.5s | elapsed=09:49.63 [a:0.968 p:0.955 u:0.906 v:0.857]
-[Epoch 09/10] tr_loss=0.2273 | val_loss=0.4128 | val_acc=0.7993 | val_subj_auc=0.9163 | val_subj_bacc=0.7203 | lr=0.000021 | time=70.2s | elapsed=10:59.83 [a:0.966 p:0.958 u:0.911 v:0.830]
-[Epoch 10/10] tr_loss=0.2237 | val_loss=0.4182 | val_acc=0.7974 | val_subj_auc=0.9186 | val_subj_bacc=0.7175 | lr=0.000011 | time=70.6s | elapsed=12:10.40 [a:0.975 p:0.958 u:0.914 v:0.829]
-[MODEL SOUP] Chọn Top-3 Soup (epochs=[3, 2, 8]) | Val Subj-AUC=0.93494 (vs Single-Best=0.93420), Val Subj-BAcc@0.5=0.73463
+[Epoch 01/10] tr_loss=0.4258 | val_loss=0.4950 | val_acc=0.8040 | val_subj_auc=0.8879 | val_subj_bacc=0.6844 | lr=0.000149 | time=99.2s | elapsed=01:39.15 [a:0.994 p:0.959 u:0.860 v:0.739] ★
+[Epoch 02/10] tr_loss=0.2879 | val_loss=0.4062 | val_acc=0.8356 | val_subj_auc=0.9291 | val_subj_bacc=0.7239 | lr=0.000147 | time=101.8s | elapsed=03:20.95 [a:0.993 p:0.963 u:0.897 v:0.864] ★
+[Epoch 03/10] tr_loss=0.2667 | val_loss=0.4178 | val_acc=0.8338 | val_subj_auc=0.9342 | val_subj_bacc=0.7449 | lr=0.000136 | time=72.7s | elapsed=04:33.67 [a:0.974 p:0.960 u:0.913 v:0.891] ★
+[Epoch 04/10] tr_loss=0.2455 | val_loss=0.4273 | val_acc=0.8040 | val_subj_auc=0.9272 | val_subj_bacc=0.6859 | lr=0.000121 | time=76.4s | elapsed=05:50.04 [a:0.975 p:0.948 u:0.891 v:0.895]
+[Epoch 05/10] tr_loss=0.2392 | val_loss=0.4024 | val_acc=0.8312 | val_subj_auc=0.9178 | val_subj_bacc=0.7190 | lr=0.000101 | time=71.7s | elapsed=07:01.75 [a:0.989 p:0.948 u:0.910 v:0.824]
+[Epoch 06/10] tr_loss=0.2325 | val_loss=0.3956 | val_acc=0.8257 | val_subj_auc=0.9288 | val_subj_bacc=0.7156 | lr=0.000079 | time=73.4s | elapsed=08:15.13 [a:0.975 p:0.952 u:0.916 v:0.872]
+[Epoch 07/10] tr_loss=0.2324 | val_loss=0.4056 | val_acc=0.8160 | val_subj_auc=0.9204 | val_subj_bacc=0.7171 | lr=0.000057 | time=83.0s | elapsed=09:38.11 [a:0.987 p:0.951 u:0.915 v:0.828]
+[Epoch 08/10] tr_loss=0.2291 | val_loss=0.4083 | val_acc=0.8146 | val_subj_auc=0.9216 | val_subj_bacc=0.7310 | lr=0.000037 | time=78.9s | elapsed=10:57.01 [a:0.968 p:0.955 u:0.906 v:0.857]
+[Epoch 09/10] tr_loss=0.2273 | val_loss=0.4128 | val_acc=0.7993 | val_subj_auc=0.9163 | val_subj_bacc=0.7203 | lr=0.000021 | time=74.5s | elapsed=12:11.50 [a:0.966 p:0.958 u:0.911 v:0.830]
+[Epoch 10/10] tr_loss=0.2237 | val_loss=0.4182 | val_acc=0.7974 | val_subj_auc=0.9186 | val_subj_bacc=0.7168 | lr=0.000011 | time=79.5s | elapsed=13:30.97 [a:0.975 p:0.958 u:0.914 v:0.829]
+[MODEL SOUP] Chọn Top-3 Soup (epochs=[3, 2, 8]) | Val Subj-AUC=0.93495 (vs Single-Best=0.93420), Val Subj-BAcc@0.5=0.73463
 --------------------------------------------------------------------------------------------
 [DONE] HOÀN TẤT HUẤN LUYỆN (10/10 epochs)
-  Thời gian kết thúc    : 2026-12-17 08:56:50
-  Tổng thời gian train  : 12:29.59 (749.59 giây)
-  Trung bình / epoch    : 01:09.33 (69.33 giây)
+  Thời gian kết thúc    : 2026-12-18 05:58:44
+  Tổng thời gian train  : 13:48.05 (828.05 giây)
+  Trung bình / epoch    : 01:19.47 (79.47 giây)
   Best Epoch (Subject)  : Epoch 3 (Val Subj-AUC=0.9342, Val Subj-BAcc=0.74492, Val Acc=0.83385, Val Loss=0.41777)
 --------------------------------------------------------------------------------------------
 [THRESHOLD] Ngưỡng quyết định: 0.710 (tune_threshold=True, val_subj_bacc=0.7491) | TTA=True

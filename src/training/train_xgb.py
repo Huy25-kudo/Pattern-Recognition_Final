@@ -32,7 +32,7 @@ from typing import Any, Dict, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.metrics import classification_report, confusion_matrix, f1_score, recall_score
+from sklearn.metrics import balanced_accuracy_score, classification_report, confusion_matrix, f1_score, recall_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
@@ -207,7 +207,8 @@ def train_xgboost_model(
         "tp": int(tp),
     }
 
-    # Lưu mô hình
+    # Lưu mô hình kèm ngưỡng quyết định Val để Wrapper hiệu chuẩn nhất quán
+    pipeline.decision_threshold_ = active_threshold
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, output_path)
@@ -223,12 +224,17 @@ def train_xgboost_model(
     avg_latency_ms = ((time.perf_counter() - t0) * 1000.0) / max(n_bench, 1)
 
     model_size_mb = output_path.stat().st_size / (1024 * 1024)
+    bal_acc = float(balanced_accuracy_score(y_test, y_pred))
+    specificity = float(tn / max(tn + fp, 1))
     extra_metrics: Dict[str, Any] = {
         "model_size_mb": round(model_size_mb, 3),
         "val_accuracy": round(val_acc, 4),
+        "balanced_accuracy": round(bal_acc, 4),
+        "specificity": round(specificity, 4),
         "threshold": round(active_threshold, 4),
         "scale_pos_weight": round(float(scale_pos_weight), 4),
         "mirror_augment": mirror_augment,
+        "evaluation_split": "Shared Subject-Disjoint split (data/splits.csv)",
         "confusion_matrix": cm_counts,
     }
     if val_metric_score is not None:
