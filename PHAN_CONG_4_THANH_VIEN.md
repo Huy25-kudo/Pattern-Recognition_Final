@@ -134,10 +134,3 @@
 | **Giai đoạn 4 — Hoàn thiện & Tập duyệt** | TV4 hoàn tất Báo cáo (Chương 5, 6) + PowerPoint 14 slide; cả 4 người tổng duyệt chạy demo & chia phần thuyết trình | TV4 (chủ trì), cả nhóm rà soát | File Word/PDF + PowerPoint + Kịch bản Demo hoàn chỉnh |
 
 ---
-
-## 4. Gợi ý phân chia phần thuyết trình (10–12 phút)
-
-- **TV4 (2 phút):** Giới thiệu đề tài, bài toán, kiến trúc tổng thể 3 Projects & kết luận cuối bài.
-- **TV3 (2.5 phút):** Dữ liệu, EDA, tiền xử lý 3 nhánh, Mô hình 1 (XGBoost) & trình bày nhanh Frontend UI.
-- **TV2 (2.5 phút):** Mô hình 2 (YOLO11n-cls) & trình bày Project 1 (Backend FastAPI REST API + Swagger JSON).
-- **TV1 (3 phút):** Mô hình 3 (DDAMFN), phân tích bảng so sánh công bằng 3 mô hình & điều khiển màn **Live Demo**.

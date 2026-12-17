@@ -4,7 +4,8 @@
 ================================================================================
 Mục tiêu:
   1. Tải Driver Drowsiness Dataset (DDD) từ Kaggle bằng `kagglehub`.
-  2. Chia tập cố định 70% train / 15% val / 15% test (lưu tại `data/splits.csv`).
+  2. Chia theo driver ID cố định, xấp xỉ 70% train / 15% val / 15% test
+     (lưu tại `data/splits.csv`), không để ảnh cùng một driver lọt qua nhiều tập.
   3. Chạy MediaPipe 1 lần và gọi 3 bộ tiền xử lý tách riêng:
      - `TabularPreprocessor` -> `data/tabular/features.csv` (cho XGBoost)
      - `YOLOPreprocessor`    -> `data/images_rgb/` 224x224  (cho YOLO11n-cls)
@@ -23,6 +24,7 @@ Cách chạy từng bước từ thư mục gốc `drowsiness_project/`:
 from __future__ import annotations
 
 import argparse
+from itertools import combinations
 from pathlib import Path
 import re
 import shutil
@@ -31,7 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold
 from tqdm.auto import tqdm
 
 from src.config import (
@@ -264,10 +266,26 @@ def create_splits(
     """
     Tạo và lưu bảng chia tập cố định `data/splits.csv` (70/15/15 theo Subject-Disjoint)
     nhằm ngăn hoàn toàn data leakage giữa các khung hình video liên tiếp.
+    """Tạo split xấp xỉ 70/15/15, giữ mọi ảnh cùng driver trong một split.
+
+    DDD dùng tiền tố chữ trong filename làm mã driver (case-insensitive; chữ hoa
+    và chữ thường biểu diễn lớp), theo đó A0001/a0001 thuộc cùng một nhóm.
     """
     set_seed(seed)
     raw_df = discover_dataset_images(raw_root)
     splits_df = _assign_subject_disjoint_splits(raw_df, seed=seed)
+
+    def driver_id(image_path: str) -> str:
+        stem = Path(image_path).stem
+        match = re.match(r"^([A-Za-z]+)\d+$", stem)
+        if match is None:
+            raise ValueError(
+                f"Tên file DDD không đúng định dạng <driver-prefix><frame-id>: {stem!r}. "
+                "Không thể tạo split chống rò rỉ theo driver."
+            )
+        return match.group(1).casefold()
+
+    raw_df["driver_id"] = raw_df["image_path"].map(driver_id)
 
     if max_samples_per_class is not None:
         # Lấy mẫu đều theo từng (split, label) sau khi đã tách subject để KHÔNG gây rò rỉ
@@ -294,6 +312,44 @@ def create_splits(
         )
     )
 
+
+    n_groups = raw_df["driver_id"].nunique()
+    n_folds = min(7, n_groups)
+    if n_folds < 3:
+        raise ValueError(f"Group split cần ít nhất 3 driver, chỉ tìm thấy {n_groups}.")
+
+    fold_indices = list(
+        StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed).split(
+            raw_df, raw_df["label"], groups=raw_df["driver_id"]
+        )
+    )
+    total_samples = len(raw_df)
+    target_class_ratio = raw_df["label"].mean()
+    best_pair = None
+    best_cost = float("inf")
+    for fold_a, fold_b in combinations(range(n_folds), 2):
+        sizes = []
+        class_cost = 0.0
+        for fold_id in (fold_a, fold_b):
+            indices = fold_indices[fold_id][1]
+            fold_df = raw_df.iloc[indices]
+            sizes.append(len(fold_df) / total_samples)
+            class_cost += abs(float(fold_df["label"].mean()) - target_class_ratio)
+        size_cost = sum((size - SPLIT_RATIOS["val"]) ** 2 for size in sizes)
+        cost = size_cost + 0.25 * class_cost
+        if cost < best_cost:
+            best_cost, best_pair = cost, (fold_a, fold_b)
+
+    assert best_pair is not None
+    val_fold, test_fold = best_pair
+    fold_to_split = {val_fold: "val", test_fold: "test"}
+    frame_splits: Dict[int, str] = {}
+    for fold_id, (_, indices) in enumerate(fold_indices):
+        split_name = fold_to_split.get(fold_id, "train")
+        for row_index in indices:
+            frame_splits[int(row_index)] = split_name
+    raw_df["split"] = [frame_splits[i] for i in range(len(raw_df))]
+    splits_df = raw_df.drop(columns="driver_id")
     SPLITS_CSV.parent.mkdir(parents=True, exist_ok=True)
     splits_df.to_csv(SPLITS_CSV, index=False, encoding="utf-8")
 
