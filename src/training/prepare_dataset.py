@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.model_selection import StratifiedGroupKFold, train_test_split
 from tqdm.auto import tqdm
 
 from src.config import (
@@ -264,28 +264,15 @@ def create_splits(
     seed: int = RANDOM_SEED,
 ) -> pd.DataFrame:
     """
-    Tạo và lưu bảng chia tập cố định `data/splits.csv` (70/15/15 theo Subject-Disjoint)
-    nhằm ngăn hoàn toàn data leakage giữa các khung hình video liên tiếp.
-    """Tạo split xấp xỉ 70/15/15, giữ mọi ảnh cùng driver trong một split.
+    Tạo và lưu bảng chia tập cố định `data/splits.csv` (xấp xỉ 70/15/15 theo Subject-Disjoint /
+    Driver ID) nhằm ngăn hoàn toàn data leakage giữa các khung hình video liên tiếp của cùng 1 người.
 
-    DDD dùng tiền tố chữ trong filename làm mã driver (case-insensitive; chữ hoa
-    và chữ thường biểu diễn lớp), theo đó A0001/a0001 thuộc cùng một nhóm.
+    Trên bộ DDD, tiền tố chữ trong tên file là mã driver (không phân biệt hoa/thường:
+    vd `Drowsy/A0001.png` và `Non Drowsy/a0001.png` thuộc cùng `subject_id = "a"`).
     """
     set_seed(seed)
     raw_df = discover_dataset_images(raw_root)
     splits_df = _assign_subject_disjoint_splits(raw_df, seed=seed)
-
-    def driver_id(image_path: str) -> str:
-        stem = Path(image_path).stem
-        match = re.match(r"^([A-Za-z]+)\d+$", stem)
-        if match is None:
-            raise ValueError(
-                f"Tên file DDD không đúng định dạng <driver-prefix><frame-id>: {stem!r}. "
-                "Không thể tạo split chống rò rỉ theo driver."
-            )
-        return match.group(1).casefold()
-
-    raw_df["driver_id"] = raw_df["image_path"].map(driver_id)
 
     if max_samples_per_class is not None:
         # Lấy mẫu đều theo từng (split, label) sau khi đã tách subject để KHÔNG gây rò rỉ
@@ -302,54 +289,14 @@ def create_splits(
         splits_df = pd.concat(sampled_parts, ignore_index=True)
 
     # Xáo trộn nhẹ thứ tự trong từng tập (giữ nguyên cột split & subject_id)
-    splits_df = (
-        pd.concat(
-            [
-                splits_df[splits_df["split"] == sp].sample(frac=1.0, random_state=seed)
-                for sp in ("train", "val", "test")
-            ],
-            ignore_index=True,
-        )
+    splits_df = pd.concat(
+        [
+            splits_df[splits_df["split"] == sp].sample(frac=1.0, random_state=seed)
+            for sp in ("train", "val", "test")
+        ],
+        ignore_index=True,
     )
 
-
-    n_groups = raw_df["driver_id"].nunique()
-    n_folds = min(7, n_groups)
-    if n_folds < 3:
-        raise ValueError(f"Group split cần ít nhất 3 driver, chỉ tìm thấy {n_groups}.")
-
-    fold_indices = list(
-        StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed).split(
-            raw_df, raw_df["label"], groups=raw_df["driver_id"]
-        )
-    )
-    total_samples = len(raw_df)
-    target_class_ratio = raw_df["label"].mean()
-    best_pair = None
-    best_cost = float("inf")
-    for fold_a, fold_b in combinations(range(n_folds), 2):
-        sizes = []
-        class_cost = 0.0
-        for fold_id in (fold_a, fold_b):
-            indices = fold_indices[fold_id][1]
-            fold_df = raw_df.iloc[indices]
-            sizes.append(len(fold_df) / total_samples)
-            class_cost += abs(float(fold_df["label"].mean()) - target_class_ratio)
-        size_cost = sum((size - SPLIT_RATIOS["val"]) ** 2 for size in sizes)
-        cost = size_cost + 0.25 * class_cost
-        if cost < best_cost:
-            best_cost, best_pair = cost, (fold_a, fold_b)
-
-    assert best_pair is not None
-    val_fold, test_fold = best_pair
-    fold_to_split = {val_fold: "val", test_fold: "test"}
-    frame_splits: Dict[int, str] = {}
-    for fold_id, (_, indices) in enumerate(fold_indices):
-        split_name = fold_to_split.get(fold_id, "train")
-        for row_index in indices:
-            frame_splits[int(row_index)] = split_name
-    raw_df["split"] = [frame_splits[i] for i in range(len(raw_df))]
-    splits_df = raw_df.drop(columns="driver_id")
     SPLITS_CSV.parent.mkdir(parents=True, exist_ok=True)
     splits_df.to_csv(SPLITS_CSV, index=False, encoding="utf-8")
 
@@ -722,6 +669,60 @@ def rebuild_yolo_dataset(
     return {"total": len(tasks), **counts}
 
 
+def rebuild_tabular_features(
+    splits_df: Optional[pd.DataFrame] = None,
+    min_detection_confidence: float = 0.5,
+) -> pd.DataFrame:
+    """
+    Chỉ trích xuất lại `data/tabular/features.csv` từ `data/splits.csv` hiện có,
+    giữ nguyên toàn bộ `splits.csv`, `images_rgb/` và `images_aligned/` (bảo toàn cột `subject_id`).
+    """
+    if splits_df is None:
+        if not SPLITS_CSV.exists():
+            raise FileNotFoundError(f"Không tìm thấy {SPLITS_CSV}. Hãy chạy prepare_dataset đầy đủ trước.")
+        splits_df = pd.read_csv(SPLITS_CSV)
+
+    tabular_prep = TabularPreprocessor()
+    tabular_rows: List[Dict[str, Any]] = []
+
+    with FaceLandmarkExtractor(
+        static_image_mode=True, min_detection_confidence=min_detection_confidence
+    ) as extractor:
+        for idx, row in tqdm(splits_df.iterrows(), total=len(splits_df), desc="Tái tạo tabular features"):
+            img_path = str(row["image_path"])
+            label = int(row["label"])
+            split = str(row["split"])
+            subject_id = (
+                str(row["subject_id"])
+                if "subject_id" in splits_df.columns and pd.notna(row["subject_id"])
+                else extract_subject_id(img_path)
+            )
+
+            frame_bgr = cv2.imread(img_path)
+            if frame_bgr is None:
+                continue
+
+            pts = extractor.extract(frame_bgr)
+            if pts is None:
+                continue
+
+            tab_out = tabular_prep.transform(frame_bgr, pts)
+            tabular_rows.append(
+                {
+                    **tab_out["features_dict"],
+                    "label": label,
+                    "split": split,
+                    "subject_id": subject_id,
+                    "image_file": f"{idx:06d}.jpg",
+                }
+            )
+
+    tabular_df = pd.DataFrame(tabular_rows)
+    TABULAR_CSV.parent.mkdir(parents=True, exist_ok=True)
+    tabular_df.to_csv(TABULAR_CSV, index=False, encoding="utf-8")
+    return tabular_df
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Chuẩn bị đồng bộ 3 bộ dữ liệu từ Driver Drowsiness Dataset.")
     parser.add_argument("--raw-dir", type=str, default=None, help="Đường dẫn thư mục ảnh gốc (bỏ trống để tải Kagglehub).")
@@ -734,7 +735,12 @@ def main() -> None:
     parser.add_argument(
         "--rebuild-yolo-only",
         action="store_true",
-        help="Chỉ tái tạo lại nhánh data/images_rgb/ bằng YuNet + Multi-ROI 4-Grid (không chạy lại MediaPipe).",
+        help="Chỉ tái tạo lại nhánh data/images_rgb/ bằng YuNet + Eye-Mouth Grayscale 4-Grid (không chạy lại MediaPipe).",
+    )
+    parser.add_argument(
+        "--tabular-only",
+        action="store_true",
+        help="Chỉ tạo lại data/tabular/features.csv từ data/splits.csv hiện có (không đụng thư mục ảnh).",
     )
     parser.add_argument("--workers", type=int, default=4, help="Số luồng CPU cho --rebuild-yolo-only.")
     args = parser.parse_args()
@@ -745,6 +751,11 @@ def main() -> None:
 
     if args.rebuild_yolo_only:
         rebuild_yolo_dataset(num_workers=args.workers)
+        return
+
+    if args.tabular_only:
+        tabular_df = rebuild_tabular_features()
+        print(f"Hoàn tất tái tạo tabular! Tổng mẫu hợp lệ: {len(tabular_df):,}")
         return
 
     raw_dir = Path(args.raw_dir) if args.raw_dir else download_ddd_dataset()

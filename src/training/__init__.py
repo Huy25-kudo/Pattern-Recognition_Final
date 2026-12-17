@@ -12,6 +12,7 @@ from src.training.prepare_dataset import (
     create_splits,
     discover_dataset_images,
     extract_subject_id,
+    rebuild_tabular_features,
     rebuild_yolo_dataset,
     resplit_existing_datasets,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "create_splits",
     "build_synced_datasets",
     "resplit_existing_datasets",
+    "rebuild_tabular_features",
     "rebuild_yolo_dataset",
     "train_xgboost_model",
     "train_yolo_model",

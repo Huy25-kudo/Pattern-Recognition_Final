@@ -47,13 +47,15 @@ class XGBDrowsinessWrapper(BaseDrowsinessModel):
             return 0.0
 
         arr = np.asarray(landmark_vec, dtype=np.float32).reshape(1, -1)
+        if arr.shape[1] != len(FEATURE_COLUMNS):
+            return 0.0
 
         # Tránh cảnh báo tên cột của scikit-learn nếu Pipeline được train trên DataFrame
         if self._expects_feature_names:
             cols = list(self.pipeline.feature_names_in_)
             features: Any = pd.DataFrame(arr, columns=cols)
         else:
-            features = arr if arr.shape[1] != len(FEATURE_COLUMNS) else arr
+            features = arr
 
         proba = self.pipeline.predict_proba(features)
         drowsy_prob = float(proba[0, self._drowsy_col_idx])
