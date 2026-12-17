@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import copy
 from datetime import datetime
+import math
 import os
 from pathlib import Path
 import platform
@@ -575,9 +576,10 @@ class TileSafeRandomHorizontalFlip:
 class PerTileAntiShortcutTransform:
     """
     Pipeline Augmentation bảo toàn ranh giới 4 ô ROI và triệt tiêu shortcut phiên quay:
-      - Per-Tile Affine (±6°, scale 0.90-1.12, BORDER_REFLECT_101): giữ thẳng đường chia lưới, KHÔNG viền đen.
-      - Random Blur / Low-Res Downscale-Upscale / Unsharp: triệt tiêu shortcut độ sắc nét/nén video giữa các clip.
-      - Gamma + Contrast + Brightness + Gaussian Noise: triệt tiêu shortcut ánh sáng/nhiễu cảm biến.
+      - Per-Tile Anisotropic Affine (±14°, scale_x 0.92-1.12, scale_y 0.84-1.14, BORDER_REFLECT_101):
+        chịu nghiêng đầu dư, biến thiên hình dáng mắt Á-Âu (mắt hẹp tự nhiên khi tỉnh) và KHÔNG viền đen.
+      - Random Blur / Low-Res Webcam Downscale-Upscale (22-60px) / Unsharp: triệt tiêu shortcut độ sắc nét clip.
+      - Gamma + Contrast + Brightness + Gaussian Noise + Local Eye-Socket Shadow: triệt tiêu shortcut ánh sáng.
       - Tile-Safe Horizontal Flip (p=0.5) + Random Erasing (giả lập gọng kính/bóng che).
     """
 
@@ -631,34 +633,44 @@ class PerTileAntiShortcutTransform:
         aug_tiles: List[np.ndarray] = []
 
         for t in tiles:
-            # 1. Per-tile slight affine (không tạo viền đen quanh lưới 4 ô)
-            if random.random() < 0.70:
-                ang = random.uniform(-6.0, 6.0)
-                sc = random.uniform(0.90, 1.12)
+            # 1. Per-tile anisotropic affine (±14° chịu nghiêng đầu dư + biến thiên tỷ lệ dọc/ngang mắt Á-Âu)
+            if random.random() < 0.78:
+                ang = random.uniform(-14.0, 14.0)
+                sx = random.uniform(0.92, 1.12)
+                sy = random.uniform(0.84, 1.14)
                 tx = random.uniform(-0.06, 0.06) * hw
                 ty = random.uniform(-0.06, 0.06) * hh
-                mat = cv2.getRotationMatrix2D((hw / 2.0, hh / 2.0), ang, sc)
-                mat[0, 2] += tx
-                mat[1, 2] += ty
+                cx, cy = hw / 2.0, hh / 2.0
+                rad = math.radians(ang)
+                c_a, s_a = math.cos(rad), math.sin(rad)
+                a00, a01 = c_a * sx, -s_a * sy
+                a10, a11 = s_a * sx, c_a * sy
+                mat = np.array(
+                    [
+                        [a00, a01, cx - (a00 * cx + a01 * cy) + tx],
+                        [a10, a11, cy - (a10 * cx + a11 * cy) + ty],
+                    ],
+                    dtype=np.float32,
+                )
                 t = cv2.warpAffine(t, mat, (hw, hh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
 
             # 2. Giả lập bóng tối hốc mắt / lệch sáng hướng (giảm FPR trên mắt tối)
             if random.random() < 0.55:
                 t = self._add_local_shadow(t)
 
-            # 2. Phá vỡ shortcut độ sắc nét / độ phân giải clip
+            # 3. Phá vỡ shortcut độ sắc nét / giả lập webcam laptop độ phân giải mềm (22-60px)
             r_blur = random.random()
-            if r_blur < 0.35:
+            if r_blur < 0.30:
                 k = random.choice([3, 5])
                 t = cv2.GaussianBlur(t, (k, k), sigmaX=random.uniform(0.4, 1.8))
-            elif r_blur < 0.55:
-                ds = random.randint(28, 64)
+            elif r_blur < 0.60:
+                ds = random.randint(22, 60)
                 t = cv2.resize(
                     cv2.resize(t, (ds, ds), interpolation=cv2.INTER_AREA),
                     (hw, hh),
                     interpolation=cv2.INTER_LINEAR,
                 )
-            elif r_blur < 0.70:
+            elif r_blur < 0.72:
                 blurred = cv2.GaussianBlur(t, (0, 0), sigmaX=1.0)
                 t = cv2.addWeighted(t, 1.35, blurred, -0.35, 0)
 
@@ -706,8 +718,8 @@ def _build_subject_balanced_dataset(
     drop_single_class: bool = True,
     clean_train_noise: bool = True,
     min_subject_signal_auc: float = 0.65,
-    alert_ear_quantile: float = 0.12,
-    drowsy_ear_quantile: float = 0.65,
+    alert_ear_quantile: float = 0.05,
+    drowsy_ear_quantile: float = 0.50,
     yawn_mar_threshold: float = 0.08,
     max_yawn_share: float = 0.30,
 ) -> Tuple[Path, Dict[str, Any]]:
@@ -961,12 +973,21 @@ def _tune_threshold_on_val(
 
     best_th = 0.50
     best_score = -1.0
-    for th in np.linspace(0.30, 0.70, 41):
+    for th in np.linspace(0.38, 0.72, 35):
         s_baccs = []
+        s_specs = []
         for _, g in df.groupby("subj"):
             if g["y"].nunique() > 1:
-                s_baccs.append(float(balanced_accuracy_score(g["y"], (g["p"] >= th).astype(int))))
-        score = float(np.mean(s_baccs)) if s_baccs else float(balanced_accuracy_score(df["y"], (df["p"] >= th).astype(int)))
+                pred_g = (g["p"] >= th).astype(int)
+                s_baccs.append(float(balanced_accuracy_score(g["y"], pred_g)))
+                g0 = g[g["y"] == 0]
+                if len(g0) > 0:
+                    s_specs.append(float((g0["p"] < th).mean()))
+        raw_bacc = float(np.mean(s_baccs)) if s_baccs else float(balanced_accuracy_score(df["y"], (df["p"] >= th).astype(int)))
+        mean_spec = float(np.mean(s_specs)) if s_specs else float((df[df["y"] == 0]["p"] < th).mean())
+        # Tránh ngưỡng quá thấp làm sập Specificity (báo động giả tràn lan khi tỉnh)
+        spec_penalty = 0.25 * max(0.0, 0.58 - mean_spec)
+        score = raw_bacc - spec_penalty
         if score > best_score or (abs(score - best_score) < 1e-6 and abs(th - 0.5) < abs(best_th - 0.5)):
             best_score = score
             best_th = float(th)
@@ -1125,7 +1146,8 @@ def train_yolo_model(
     per_subj_per_cls: int = 180,
     drop_single_class_train: bool = True,
     clean_train_noise: bool = True,
-    alert_ear_quantile: float = 0.12,
+    alert_ear_quantile: float = 0.05,
+    drowsy_ear_quantile: float = 0.50,
     max_yawn_share: float = 0.30,
     use_model_soup: bool = True,
     soup_top_k: int = 3,
@@ -1173,6 +1195,7 @@ def train_yolo_model(
             drop_single_class=drop_single_class_train,
             clean_train_noise=clean_train_noise,
             alert_ear_quantile=alert_ear_quantile,
+            drowsy_ear_quantile=drowsy_ear_quantile,
             max_yawn_share=max_yawn_share,
         )
         if balanced_info.get("enabled"):
@@ -1200,7 +1223,8 @@ def train_yolo_model(
         n_yawn = balanced_info.get("yawning_train_images", 0)
         yawn_pct = 100.0 * n_yawn / max(balanced_info["train_images"] / 2.0, 1.0)
         header_lines.append(
-            f"  Subject-Balanced  : BẬT | clean_noise={balanced_info.get('clean_train_noise')} (alert_q={alert_ear_quantile}) | "
+            f"  Subject-Balanced  : BẬT | clean_noise={balanced_info.get('clean_train_noise')} "
+            f"(alert_q={alert_ear_quantile}, drowsy_q={drowsy_ear_quantile}) | "
             f"train={balanced_info['train_images']:,} ảnh ({len(balanced_info['train_subjects_used'])} subjs x 2 x {balanced_info['per_subj_per_cls']}) | "
             f"mẫu ngáp={n_yawn} ({yawn_pct:.1f}% Drowsy) | loại đơn lớp={balanced_info['train_subjects_dropped']} | loại nhiễu={balanced_info.get('train_subjects_dropped_noisy', [])}"
         )
@@ -1264,7 +1288,7 @@ def train_yolo_model(
                 )
                 msg = (
                     f"[AUGMENTATION] Per-Tile Anti-Shortcut Transforms "
-                    f"(TileSafeFlip=0.5, PerTileAffine=±6°, LocalShadow=0.55, Blur/Downscale/Sharpen, Gamma/Contrast/Noise, Erasing={erasing})"
+                    f"(TileSafeFlip=0.5, PerTileAnisoAffine=±14°/sy0.84-1.14, LocalShadow=0.55, WebcamBlur22-60px, Gamma/Contrast/Noise, Erasing={erasing})"
                 )
                 print(msg)
                 live_logs.append(msg)
@@ -1612,6 +1636,7 @@ def train_yolo_model(
         "subject_balanced_train": bool(balanced_info.get("enabled", False)),
         "clean_train_noise": bool(balanced_info.get("clean_train_noise", False)),
         "alert_ear_quantile": float(alert_ear_quantile),
+        "drowsy_ear_quantile": float(drowsy_ear_quantile),
         "max_yawn_share": float(max_yawn_share),
         "yawning_train_images": balanced_info.get("yawning_train_images"),
         "use_model_soup": bool(use_model_soup),

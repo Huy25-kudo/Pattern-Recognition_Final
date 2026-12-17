@@ -306,15 +306,21 @@ class YOLOPreprocessor:
         return (x1, y1, x2, y2)
 
     @staticmethod
+    def _compute_eye_roll_deg(pts_5: np.ndarray, max_abs_deg: float = 65.0) -> float:
+        """Tính góc nghiêng trục 2 mắt (độ), giới hạn trong [-max_abs_deg, +max_abs_deg]."""
+        eye_l, eye_r = pts_5[0], pts_5[1]
+        dx = float(eye_r[0] - eye_l[0])
+        dy = float(eye_r[1] - eye_l[1])
+        return float(np.clip(math.degrees(math.atan2(dy, max(dx, 1e-3))), -max_abs_deg, max_abs_deg))
+
+    @staticmethod
     def _roll_align(
         frame_bgr: np.ndarray,
         pts_5: np.ndarray,
     ) -> Tuple[np.ndarray, np.ndarray, float]:
-        """Xoay thẳng khuôn mặt theo trục ngang của 2 tâm mắt (Roll Alignment)."""
+        """Xoay thẳng khuôn mặt theo trục ngang của 2 tâm mắt (Roll Alignment, hỗ trợ nghiêng tới ±65°)."""
         eye_l, eye_r = pts_5[0], pts_5[1]
-        dx = float(eye_r[0] - eye_l[0])
-        dy = float(eye_r[1] - eye_l[1])
-        angle_deg = float(np.clip(math.degrees(math.atan2(dy, max(dx, 1e-3))), -45.0, 45.0))
+        angle_deg = YOLOPreprocessor._compute_eye_roll_deg(pts_5, max_abs_deg=65.0)
 
         if abs(angle_deg) < 0.8:
             return frame_bgr, pts_5.copy(), angle_deg
@@ -593,27 +599,44 @@ class YOLOPreprocessor:
     ) -> Dict[str, Any]:
         """
         Biến đổi ảnh BGR thành đầu vào Multi-ROI 4-Grid 224x224 RGB cho YOLO11n-cls.
-        - Ưu tiên dùng YuNet độc lập (đồng nhất 100% giữa train & webcam real-time).
-        - Nếu YuNet không phát hiện mặt (vd ảnh giả lập / unit test) nhưng có `pts` (468 điểm),
+        - Ưu tiên dùng YuNet độc lập (đồng nhất với dữ liệu train offline).
+        - Khi chạy real-time có kèm `pts` (468 điểm MediaPipe) và đầu nghiêng mạnh (`|roll| >= 10°`)
+          hoặc góc nghiêng YuNet lệch `>= 3.5°` so với trục mắt MediaPipe, ưu tiên 5 điểm tâm mắt/miệng
+          từ MediaPipe để Roll Alignment căn thẳng mắt chính xác (<0.3° sai số thay vì 5–12°).
+        - Nếu YuNet không phát hiện mặt (vd nghiêng quá sâu / ảnh giả lập / unit test) nhưng có `pts`,
           tự động fallback sang 5 điểm mốc từ `pts`.
         """
+        mp_5pts = (
+            self._extract_5pts_from_mediapipe(pts)
+            if (pts is not None and len(pts) >= 388)
+            else None
+        )
+
         if self.detector is not None and self.detector.is_available:
             det = self.detector.detect(frame_bgr)
             if det is not None:
+                use_pts_5 = det["landmarks_5pts"]
+                det_name = "yunet"
+                if mp_5pts is not None:
+                    mp_roll = self._compute_eye_roll_deg(mp_5pts)
+                    yn_roll = self._compute_eye_roll_deg(use_pts_5)
+                    mp_iod = float(np.linalg.norm(mp_5pts[1] - mp_5pts[0]))
+                    if mp_iod >= 10.0 and (abs(mp_roll) >= 10.0 or abs(mp_roll - yn_roll) >= 3.5):
+                        use_pts_5 = mp_5pts
+                        det_name = "yunet+mp_roll"
                 return self._transform_with_5pts(
                     frame_bgr=frame_bgr,
-                    pts_5=det["landmarks_5pts"],
+                    pts_5=use_pts_5,
                     bbox=det["bbox"],
-                    detector_name="yunet",
+                    detector_name=det_name,
                 )
 
         h, w = frame_bgr.shape[:2]
-        if pts is not None and len(pts) >= 388:
-            pts_5 = self._extract_5pts_from_mediapipe(pts)
+        if mp_5pts is not None:
             bbox = self.compute_square_bbox(frame_bgr.shape, pts)
             return self._transform_with_5pts(
                 frame_bgr=frame_bgr,
-                pts_5=pts_5,
+                pts_5=mp_5pts,
                 bbox=bbox,
                 detector_name="mediapipe_fallback",
             )

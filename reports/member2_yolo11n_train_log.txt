@@ -1,55 +1,50 @@
 ============================================================================================
 [START] HUẤN LUYỆN MODEL 2 — YOLO11-CLS ANTI-SHORTCUT (yolo11n-cls.pt)
-  Thời gian bắt đầu : 2026-12-17 06:07:28
+  Thời gian bắt đầu : 2026-12-17 08:44:20
   Thiết bị          : CUDA:0 (NVIDIA GeForce RTX 3050 Laptop GPU)
-  Cấu hình          : epochs=15, batch=32, opt=AdamW, lr0=0.0005, dropout=0.2, wd=0.0005, ls=0.1, warmup=1.0, freeze=None, imgsz=224, patience=7, tta=True, tune_th=True, seed=42
+  Cấu hình          : epochs=10, batch=32, opt=AdamW, lr0=0.00015, dropout=0.5, wd=0.01, ls=0.1, warmup=1.0, freeze=None, imgsz=224, patience=8, tta=True, tune_th=True, seed=42
   Thư mục dữ liệu   : D:\PR\Pattern-Recognition_Final\data\images_rgb
-  Subject-Balanced  : BẬT | clean_noise=True (alert_q=0.12) | train=5,400 ảnh (15 subjs x 2 x 180) | mẫu ngáp=428 (15.9% Drowsy) | loại đơn lớp=['f', 't'] | loại nhiễu=['i', 'x']
+  Subject-Balanced  : BẬT | clean_noise=True (alert_q=0.05, drowsy_q=0.5) | train=5,400 ảnh (15 subjs x 2 x 180) | mẫu ngáp=428 (15.9% Drowsy) | loại đơn lớp=['f', 't'] | loại nhiễu=['i', 'x']
   Kiểm tra rò rỉ    : OK (Subject-Disjoint | train=19, val=4, test=5 subjects, 0 trùng lặp)
 ============================================================================================
-[AUGMENTATION] Per-Tile Anti-Shortcut Transforms (TileSafeFlip=0.5, PerTileAffine=±6°, LocalShadow=0.55, Blur/Downscale/Sharpen, Gamma/Contrast/Noise, Erasing=0.25)
+[AUGMENTATION] Per-Tile Anti-Shortcut Transforms (TileSafeFlip=0.5, PerTileAnisoAffine=±14°/sy0.84-1.14, LocalShadow=0.55, WebcamBlur22-60px, Gamma/Contrast/Noise, Erasing=0.25)
 [LOSS] Kích hoạt LabelSmoothingClassificationLoss (label_smoothing=0.1)
-[Epoch 01/15] tr_loss=0.3686 | val_loss=0.4759 | val_acc=0.8038 | val_subj_auc=0.9234 | val_subj_bacc=0.6406 | lr=0.000497 | time=95.1s | elapsed=01:35.09 [a:0.996 p:0.910 u:0.929 v:0.859] ★
-[Epoch 02/15] tr_loss=0.2508 | val_loss=0.5137 | val_acc=0.7666 | val_subj_auc=0.8918 | val_subj_bacc=0.6645 | lr=0.000495 | time=75.7s | elapsed=02:50.78 [a:0.869 p:0.926 u:0.898 v:0.874]
-[Epoch 03/15] tr_loss=0.2262 | val_loss=0.4395 | val_acc=0.8016 | val_subj_auc=0.9320 | val_subj_bacc=0.6823 | lr=0.000479 | time=80.9s | elapsed=04:11.70 [a:0.933 p:0.943 u:0.933 v:0.920] ★
-[Epoch 04/15] tr_loss=0.2122 | val_loss=0.4700 | val_acc=0.7835 | val_subj_auc=0.9088 | val_subj_bacc=0.6730 | lr=0.000455 | time=89.7s | elapsed=05:41.36 [a:0.952 p:0.961 u:0.879 v:0.843]
-[Epoch 05/15] tr_loss=0.2114 | val_loss=0.5066 | val_acc=0.7597 | val_subj_auc=0.8715 | val_subj_bacc=0.6409 | lr=0.000421 | time=96.5s | elapsed=07:17.88 [a:0.976 p:0.908 u:0.827 v:0.775]
-[Epoch 06/15] tr_loss=0.2076 | val_loss=0.4499 | val_acc=0.8018 | val_subj_auc=0.9039 | val_subj_bacc=0.6748 | lr=0.000381 | time=88.3s | elapsed=08:46.22 [a:0.985 p:0.935 u:0.755 v:0.941]
-[Epoch 07/15] tr_loss=0.2059 | val_loss=0.4107 | val_acc=0.8315 | val_subj_auc=0.8904 | val_subj_bacc=0.6993 | lr=0.000336 | time=82.4s | elapsed=10:08.60 [a:0.995 p:0.951 u:0.723 v:0.892]
-[Epoch 08/15] tr_loss=0.2057 | val_loss=0.4174 | val_acc=0.8098 | val_subj_auc=0.8701 | val_subj_bacc=0.6600 | lr=0.000287 | time=81.9s | elapsed=11:30.51 [a:0.994 p:0.962 u:0.653 v:0.872]
-[Epoch 09/15] tr_loss=0.2033 | val_loss=0.3938 | val_acc=0.8342 | val_subj_auc=0.9088 | val_subj_bacc=0.6897 | lr=0.000238 | time=81.2s | elapsed=12:51.66 [a:0.994 p:0.951 u:0.754 v:0.937]
-[Epoch 10/15] tr_loss=0.2033 | val_loss=0.4606 | val_acc=0.8087 | val_subj_auc=0.8753 | val_subj_bacc=0.6853 | lr=0.000189 | time=81.8s | elapsed=14:13.49 [a:0.972 p:0.904 u:0.731 v:0.893]
-[Epoch 11/15] tr_loss=0.2024 | val_loss=0.3986 | val_acc=0.8279 | val_subj_auc=0.9034 | val_subj_bacc=0.7112 | lr=0.000144 | time=81.3s | elapsed=15:34.82 [a:0.981 p:0.953 u:0.763 v:0.918]
-[Epoch 12/15] tr_loss=0.2012 | val_loss=0.3969 | val_acc=0.8287 | val_subj_auc=0.9079 | val_subj_bacc=0.7158 | lr=0.000104 | time=84.4s | elapsed=16:59.23 [a:0.987 p:0.954 u:0.761 v:0.929]
-[Epoch 13/15] tr_loss=0.2015 | val_loss=0.4083 | val_acc=0.8232 | val_subj_auc=0.9101 | val_subj_bacc=0.6980 | lr=0.000070 | time=82.1s | elapsed=18:21.31 [a:0.992 p:0.941 u:0.779 v:0.929]
-[Epoch 14/15] tr_loss=0.2008 | val_loss=0.4126 | val_acc=0.8232 | val_subj_auc=0.9054 | val_subj_bacc=0.6993 | lr=0.000046 | time=81.4s | elapsed=19:42.73 [a:0.990 p:0.949 u:0.754 v:0.929]
-[Epoch 15/15] tr_loss=0.2011 | val_loss=0.4065 | val_acc=0.8245 | val_subj_auc=0.9052 | val_subj_bacc=0.6997 | lr=0.000030 | time=84.1s | elapsed=21:06.79 [a:0.991 p:0.948 u:0.759 v:0.923]
-[MODEL SOUP] Chọn Top-3 Soup (epochs=[3, 12, 11]) | Val Subj-AUC=0.93413 (vs Single-Best=0.93195), Val Subj-BAcc@0.5=0.71501
+[Epoch 01/10] tr_loss=0.4258 | val_loss=0.4950 | val_acc=0.8040 | val_subj_auc=0.8879 | val_subj_bacc=0.6844 | lr=0.000149 | time=95.4s | elapsed=01:35.37 [a:0.993 p:0.959 u:0.860 v:0.739] ★
+[Epoch 02/10] tr_loss=0.2879 | val_loss=0.4062 | val_acc=0.8356 | val_subj_auc=0.9291 | val_subj_bacc=0.7238 | lr=0.000147 | time=71.9s | elapsed=02:47.27 [a:0.993 p:0.963 u:0.897 v:0.864] ★
+[Epoch 03/10] tr_loss=0.2667 | val_loss=0.4178 | val_acc=0.8338 | val_subj_auc=0.9342 | val_subj_bacc=0.7449 | lr=0.000136 | time=78.1s | elapsed=04:05.34 [a:0.974 p:0.960 u:0.913 v:0.891] ★
+[Epoch 04/10] tr_loss=0.2455 | val_loss=0.4273 | val_acc=0.8040 | val_subj_auc=0.9272 | val_subj_bacc=0.6859 | lr=0.000121 | time=71.1s | elapsed=05:16.48 [a:0.975 p:0.948 u:0.891 v:0.895]
+[Epoch 05/10] tr_loss=0.2392 | val_loss=0.4024 | val_acc=0.8312 | val_subj_auc=0.9178 | val_subj_bacc=0.7190 | lr=0.000101 | time=68.3s | elapsed=06:24.83 [a:0.989 p:0.948 u:0.910 v:0.824]
+[Epoch 06/10] tr_loss=0.2325 | val_loss=0.3956 | val_acc=0.8257 | val_subj_auc=0.9288 | val_subj_bacc=0.7156 | lr=0.000079 | time=68.2s | elapsed=07:33.03 [a:0.975 p:0.952 u:0.916 v:0.872]
+[Epoch 07/10] tr_loss=0.2324 | val_loss=0.4056 | val_acc=0.8160 | val_subj_auc=0.9204 | val_subj_bacc=0.7164 | lr=0.000057 | time=68.1s | elapsed=08:41.12 [a:0.987 p:0.951 u:0.915 v:0.829]
+[Epoch 08/10] tr_loss=0.2291 | val_loss=0.4083 | val_acc=0.8146 | val_subj_auc=0.9216 | val_subj_bacc=0.7310 | lr=0.000037 | time=68.5s | elapsed=09:49.63 [a:0.968 p:0.955 u:0.906 v:0.857]
+[Epoch 09/10] tr_loss=0.2273 | val_loss=0.4128 | val_acc=0.7993 | val_subj_auc=0.9163 | val_subj_bacc=0.7203 | lr=0.000021 | time=70.2s | elapsed=10:59.83 [a:0.966 p:0.958 u:0.911 v:0.830]
+[Epoch 10/10] tr_loss=0.2237 | val_loss=0.4182 | val_acc=0.7974 | val_subj_auc=0.9186 | val_subj_bacc=0.7175 | lr=0.000011 | time=70.6s | elapsed=12:10.40 [a:0.975 p:0.958 u:0.914 v:0.829]
+[MODEL SOUP] Chọn Top-3 Soup (epochs=[3, 2, 8]) | Val Subj-AUC=0.93494 (vs Single-Best=0.93420), Val Subj-BAcc@0.5=0.73463
 --------------------------------------------------------------------------------------------
-[DONE] HOÀN TẤT HUẤN LUYỆN (15/15 epochs)
-  Thời gian kết thúc    : 2026-12-17 06:29:01
-  Tổng thời gian train  : 21:32.60 (1292.60 giây)
-  Trung bình / epoch    : 01:23.20 (83.20 giây)
-  Best Epoch (Subject)  : Epoch 3 (Val Subj-AUC=0.93195, Val Subj-BAcc=0.68229, Val Acc=0.80163, Val Loss=0.43945)
+[DONE] HOÀN TẤT HUẤN LUYỆN (10/10 epochs)
+  Thời gian kết thúc    : 2026-12-17 08:56:50
+  Tổng thời gian train  : 12:29.59 (749.59 giây)
+  Trung bình / epoch    : 01:09.33 (69.33 giây)
+  Best Epoch (Subject)  : Epoch 3 (Val Subj-AUC=0.9342, Val Subj-BAcc=0.74492, Val Acc=0.83385, Val Loss=0.41777)
 --------------------------------------------------------------------------------------------
-[THRESHOLD] Ngưỡng quyết định: 0.360 (tune_threshold=True, val_subj_bacc=0.7173) | TTA=True
+[THRESHOLD] Ngưỡng quyết định: 0.710 (tune_threshold=True, val_subj_bacc=0.7491) | TTA=True
 
 === CLASSIFICATION REPORT (TEST SET) ===
                    precision    recall  f1-score   support
 
- Tỉnh táo (Alert)     0.8575    0.5449    0.6664      2861
-Buồn ngủ (Drowsy)     0.7052    0.9232    0.7996      3373
+ Tỉnh táo (Alert)     0.7533    0.7162    0.7343      2861
+Buồn ngủ (Drowsy)     0.7689    0.8011    0.7847      3373
 
-         accuracy                         0.7496      6234
-        macro avg     0.7813    0.7341    0.7330      6234
-     weighted avg     0.7751    0.7496    0.7385      6234
+         accuracy                         0.7621      6234
+        macro avg     0.7611    0.7586    0.7595      6234
+     weighted avg     0.7618    0.7621    0.7615      6234
 
 
 === PER-SUBJECT EVALUATION (TEST SET) ===
 Subject  Tổng mẫu  Tỉnh táo  Buồn ngủ  Accuracy  Balanced Acc  F1 (Buồn ngủ)  ROC-AUC  Mean P(Alert)  Mean P(Drowsy)
-      h      1079       571       508    0.4745        0.4949         0.6021   0.4491         0.7054          0.6730
-      j      1191       717       474    0.9379        0.9470         0.9270   0.9803         0.1679          0.9048
-      l      1113       381       732    0.7107        0.5774         0.8197   0.9512         0.7287          0.9505
-      o      1768       671      1097    0.7014        0.6549         0.7789   0.7248         0.4088          0.5896
-      q      1083       521       562    0.9354        0.9335         0.9405   0.9734         0.1900          0.7322
-Subject-wise Mean Acc=0.752 | Balanced Acc=0.7215 | ROC-AUC=0.8158
+      h      1079       571       508    0.5023        0.4958         0.4207   0.4781         0.6236          0.6062
+      j      1191       717       474    0.8959        0.8796         0.8594   0.9723         0.1120          0.8348
+      l      1113       381       732    0.6999        0.5617         0.8142   0.7731         0.8704          0.9633
+      o      1768       671      1097    0.7958        0.7834         0.8354   0.8622         0.6041          0.8148
+      q      1083       521       562    0.8827        0.8839         0.8832   0.9453         0.3837          0.8047
+Subject-wise Mean Acc=0.7553 | Balanced Acc=0.7209 | ROC-AUC=0.8062
