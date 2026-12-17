@@ -35,6 +35,11 @@ MEMBER1_MODEL_PATH = MODEL_DIR / "member1_xgb.joblib"
 MEMBER2_MODEL_PATH = MODEL_DIR / "member2_yolo.pt"
 MEMBER3_MODEL_PATH = MODEL_DIR / "member3_ddamfn.pt"
 
+# Trọng số khởi tạo cho DDAMFN: checkpoint DDAMFN++ chính thức (nhận diện biểu cảm khuôn mặt),
+# trích từ https://github.com/SainingZhang/DDAMFN. Chỉ dùng khi huấn luyện lại, không cần cho Web App.
+PRETRAINED_DIR = MODEL_DIR / "pretrained"
+DDAMFN_PRETRAINED_PATH = PRETRAINED_DIR / "ddamfn_affectnet8.pth"
+
 # ==============================================================================
 # 3. THÔNG SỐ DỮ LIỆU & TIỀN XỬ LÝ
 # ==============================================================================

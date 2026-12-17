@@ -23,10 +23,10 @@
   - `src/preprocessing/ddamfn_preprocessor.py`
   - `src/models/ddamfn_arch.py`, `src/models/ddamfn_wrapper.py`
   - `src/training/train_ddamfn.py`
-  - `notebooks/04_train_member3_ddamfn.ipynb`, `notebooks/05_compare_results.ipynb`
+  - `notebooks/04_train_ddamfn.ipynb`, `notebooks/05_compare_results.ipynb`
 - **Công việc chi tiết:**
   1. Nhận thư mục `data/` từ TV3 (dùng `data/images_aligned/` và `data/samples_raw/`).
-  2. Chạy `04_train_member3_ddamfn.ipynb`: kiểm tra phần minh họa **Ảnh gốc → 5 điểm mốc ArcFace → Ảnh `warpAffine` 112×112 → Tensor tăng cường `(3, 112, 112)`**.
+  2. Chạy `04_train_ddamfn.ipynb`: kiểm tra phần minh họa **Ảnh gốc → 5 điểm mốc ArcFace → Ảnh `warpAffine` 112×112 → Tensor tăng cường `(3, 112, 112)`**.
   3. Thử nghiệm & tinh chỉnh siêu tham số (`epochs`, `learning_rate`, `num_head`, `dropout`, `att_loss_weight`) để tối ưu `F1-Score` và `Recall` trên tập `val/test`.
   4. Xuất trọng số `saved_models/member3_ddamfn.pt` và báo cáo `reports/member3_ddamfn_report.json`.
   5. Khi TV2 và TV3 nộp đủ file JSON vào `reports/`, chạy `05_compare_results.ipynb` để sinh bảng tổng hợp, biểu đồ `Accuracy / Precision / Recall / F1`, biểu đồ `Latency vs FPS` và 3 Confusion Matrix.

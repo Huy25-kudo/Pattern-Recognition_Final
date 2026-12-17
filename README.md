@@ -46,7 +46,7 @@ drowsiness_project/
 │   ├── 01_prepare_data.ipynb          # Tải Kagglehub, chia splits.csv cố định, xuất đồng bộ 3 nhánh dữ liệu
 │   ├── 02_train_member1_xgb.ipynb     # [TV1] Huấn luyện & đánh giá XGBoost
 │   ├── 03_train_member2_yolo.ipynb    # [TV2] Huấn luyện & đánh giá YOLO11n-cls
-│   ├── 04_train_member3_ddamfn.ipynb  # [TV3] Huấn luyện & đánh giá DDAMFN (PyTorch)
+│   ├── 04_train_ddamfn.ipynb  # [TV3] Huấn luyện & đánh giá DDAMFN (PyTorch)
 │   ├── 05_compare_results.ipynb       # So sánh công bằng Accuracy, F1, Recall, Latency/FPS từ reports/*.json
 │   ├── 06_test_rest_api.ipynb         # Kiểm thử End-to-End gọi trực tiếp REST API Project 1 từ Notebook
 │   └── README.md
@@ -111,7 +111,7 @@ Chạy tuần tự trong thư mục `notebooks/`:
 3. 3 thành viên huấn luyện song song độc lập:
    - **TV1:** `02_train_member1_xgb.ipynb` → `saved_models/member1_xgb.joblib` + `reports/member1_xgboost_report.json`
    - **TV2:** `03_train_member2_yolo.ipynb` → `saved_models/member2_yolo.pt` + `reports/member2_yolo11n_report.json`
-   - **TV3:** `04_train_member3_ddamfn.ipynb` → `saved_models/member3_ddamfn.pt` + `reports/member3_ddamfn_report.json`
+   - **TV3:** `04_train_ddamfn.ipynb` → `saved_models/member3_ddamfn.pt` + `reports/member3_ddamfn_report.json`
 4. `05_compare_results.ipynb` → Tổng hợp và đối chiếu chất lượng & tốc độ 3 mô hình.
 5. `06_test_rest_api.ipynb` → Kiểm thử gọi REST API (Project 1) trực tiếp từ Notebook.
 

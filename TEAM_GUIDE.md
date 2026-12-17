@@ -116,14 +116,15 @@ pip install -r requirements.txt
   - Tiền xử lý: `src/preprocessing/ddamfn_preprocessor.py`
   - Kiến trúc mạng: `src/models/ddamfn_arch.py`
   - Thuật toán huấn luyện: `src/training/train_ddamfn.py`
-  - Notebook: `notebooks/04_train_member3_ddamfn.ipynb`, `notebooks/05_compare_results.ipynb`
+  - Notebook: `notebooks/04_train_ddamfn.ipynb`, `notebooks/05_compare_results.ipynb`
 - **Các bước thực hiện:**
   1. Giải nén thư mục `data/` vào `drowsiness_project/data/` (cần `data/images_aligned/` và `data/samples_raw/`).
-  2. Mở `notebooks/04_train_member3_ddamfn.ipynb` → chạy tuần tự:
+  1b. Đặt trọng số khởi tạo `saved_models/pretrained/ddamfn_affectnet8.pth` (checkpoint DDAMFN++ chính thức huấn luyện biểu cảm trên AffectNet-8, trích từ https://github.com/SainingZhang/DDAMFN — `DDAMFN++/checkpoints_ver2.0/affecnet8_epoch25_acc0.6469.pth`). Thiếu file này mô hình sẽ học từ đầu và gần như đoán ngẫu nhiên trên tài xế mới (tập DDD chỉ có ~28 tài xế).
+  2. Mở `notebooks/04_train_ddamfn.ipynb` → chạy tuần tự:
      - **Phần 1:** Xem ví dụ trực quan **Ảnh gốc → 5 điểm mốc ArcFace → Ảnh `warpAffine` 112×112 → 4 ảnh Augmentation & Tensor `(3, 112, 112)` chuẩn hóa ImageNet**.
-     - **Phần 2:** Điều chỉnh siêu tham số trong `DDAMFN_CONFIG` (`epochs` 20–35, `batch_size` 64, `learning_rate`, `num_head` 2 hoặc 4, `dropout`, `att_loss_weight`).
+     - **Phần 2:** Điều chỉnh siêu tham số trong `DDAMFN_CONFIG` (`epochs` 6–12, `batch_size` 64, `learning_rate` 5e-5–2e-4, `num_head` 2 — khớp với trọng số pretrained, `dropout`, `att_loss_weight` 0.1, `samples_per_epoch`, `backbone_lr_mult` — mặc định 0 = đóng băng backbone). Checkpoint được chọn theo **Val ROC-AUC** trên tập chia theo tài xế.
      - **Phần 3:** Xem Learning Curve, Confusion Matrix và 4 ảnh dự đoán mẫu trên tập Test.
-     - *(Hoặc chạy nhanh từ terminal: `python -m src.training.train_ddamfn --epochs 25 --batch 64 --lr 0.001 --num-head 2`)*
+     - *(Hoặc chạy nhanh từ terminal: `python -m src.training.train_ddamfn --epochs 8 --batch 64 --lr 1e-4 --workers 2`)*
   3. Sau khi gom đủ 3 file JSON trong `reports/` từ cả nhóm, chạy `notebooks/05_compare_results.ipynb` để xuất bảng & biểu đồ so sánh công bằng `Accuracy`, `Precision`, `Recall`, `F1-Score`, `Latency (ms)`, `FPS`.
   4. **Kiểm tra & Nộp cho nhóm trưởng:**
      - [ ] `saved_models/member3_ddamfn.pt`
