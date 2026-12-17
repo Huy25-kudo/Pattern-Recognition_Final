@@ -269,7 +269,7 @@ def parse_yolo_results_csv(
         "val_acc_top5": train_log_df["val_acc_top5"].tolist(),
         "val_subj_auc": train_log_df["val_subj_auc"].tolist(),
         "val_subj_bacc": train_log_df["val_subj_bacc"].tolist(),
-        "train_acc": train_log_df["val_acc_top1"].tolist(),
+        "train_acc": [float("nan")] * len(train_log_df),
         "lr": train_log_df["lr"].tolist(),
         "epoch_time_sec": train_log_df["epoch_time_sec"].tolist(),
         "cumulative_time_sec": train_log_df["cumulative_time_sec"].tolist(),
@@ -617,6 +617,68 @@ class PerTileAntiShortcutTransform:
             grad = np.clip(1.0 + strength * np.exp(-3.5 * (dist ** 2)), 0.50, 1.40)[..., None]
         return np.clip(t.astype(np.float32) * grad, 0.0, 255.0).astype(np.uint8)
 
+    def _augment_region(self, t: np.ndarray) -> np.ndarray:
+        """Áp dụng affine + bóng tối cục bộ + blur/sharpness + gamma/noise độc lập cho 1 vùng ROI."""
+        rh, rw = t.shape[:2]
+        # 1. Per-region anisotropic affine (±14° chịu nghiêng đầu dư + biến thiên tỷ lệ dọc/ngang)
+        if random.random() < 0.78:
+            ang = random.uniform(-14.0, 14.0)
+            sx = random.uniform(0.92, 1.12)
+            sy = random.uniform(0.84, 1.14)
+            tx = random.uniform(-0.06, 0.06) * rw
+            ty = random.uniform(-0.06, 0.06) * rh
+            cx, cy = rw / 2.0, rh / 2.0
+            rad = math.radians(ang)
+            c_a, s_a = math.cos(rad), math.sin(rad)
+            a00, a01 = c_a * sx, -s_a * sy
+            a10, a11 = s_a * sx, c_a * sy
+            mat = np.array(
+                [
+                    [a00, a01, cx - (a00 * cx + a01 * cy) + tx],
+                    [a10, a11, cy - (a10 * cx + a11 * cy) + ty],
+                ],
+                dtype=np.float32,
+            )
+            t = cv2.warpAffine(t, mat, (rw, rh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+
+        # 2. Giả lập bóng tối hốc mắt / lệch sáng hướng (giảm FPR trên mắt tối)
+        if random.random() < 0.55:
+            t = self._add_local_shadow(t)
+
+        # 3. Phá vỡ shortcut độ sắc nét / giả lập webcam laptop độ phân giải mềm
+        r_blur = random.random()
+        if r_blur < 0.30:
+            k = random.choice([3, 5])
+            t = cv2.GaussianBlur(t, (k, k), sigmaX=random.uniform(0.4, 1.8))
+        elif r_blur < 0.60:
+            ds_w = random.randint(22, max(24, min(60, rw)))
+            ds_h = random.randint(max(14, min(22, rh)), max(16, min(60, rh)))
+            t = cv2.resize(
+                cv2.resize(t, (ds_w, ds_h), interpolation=cv2.INTER_AREA),
+                (rw, rh),
+                interpolation=cv2.INTER_LINEAR,
+            )
+        elif r_blur < 0.72:
+            blurred = cv2.GaussianBlur(t, (0, 0), sigmaX=1.0)
+            t = cv2.addWeighted(t, 1.35, blurred, -0.35, 0)
+
+        # 4. Gamma + Contrast + Brightness jitter
+        if random.random() < 0.85:
+            f = t.astype(np.float32) / 255.0
+            gamma = random.uniform(0.65, 1.50)
+            f = np.power(np.clip(f, 1e-4, 1.0), gamma)
+            alpha = random.uniform(0.75, 1.30)
+            beta = random.uniform(-0.12, 0.12)
+            f = np.clip((f - 0.5) * alpha + 0.5 + beta, 0.0, 1.0)
+            t = (f * 255.0).astype(np.uint8)
+
+        # 5. Nhiễu cảm biến nhẹ
+        if random.random() < 0.30:
+            noise = np.random.normal(0.0, random.uniform(3.0, 10.0), t.shape)
+            t = np.clip(t.astype(np.float32) + noise, 0.0, 255.0).astype(np.uint8)
+
+        return t
+
     def __call__(self, img: Any) -> torch.Tensor:
         if img.size != (self.img_size, self.img_size):
             img = img.resize((self.img_size, self.img_size), Image.BILINEAR)
@@ -629,69 +691,20 @@ class PerTileAntiShortcutTransform:
 
         h, w = arr.shape[:2]
         hh, hw = h // 2, w // 2
-        tiles = [arr[:hh, :hw], arr[:hh, hw:], arr[hh:, :hw], arr[hh:, hw:]]
-        aug_tiles: List[np.ndarray] = []
+        tl = self._augment_region(arr[:hh, :hw])
+        tr = self._augment_region(arr[:hh, hw:])
+        bl = self._augment_region(arr[hh:, :hw])
+        br_raw = arr[hh:, hw:]
+        if self.dual_eyelid_br:
+            # Xoay/biến đổi RIÊNG từng dải mí trên (mắt trái) và dưới (mắt phải) để không trộn ranh giới giữa 2 mí
+            mid = br_raw.shape[0] // 2
+            br_top = self._augment_region(br_raw[:mid])
+            br_bot = self._augment_region(br_raw[mid:])
+            br = np.vstack([br_top, br_bot])
+        else:
+            br = self._augment_region(br_raw)
 
-        for t in tiles:
-            # 1. Per-tile anisotropic affine (±14° chịu nghiêng đầu dư + biến thiên tỷ lệ dọc/ngang mắt Á-Âu)
-            if random.random() < 0.78:
-                ang = random.uniform(-14.0, 14.0)
-                sx = random.uniform(0.92, 1.12)
-                sy = random.uniform(0.84, 1.14)
-                tx = random.uniform(-0.06, 0.06) * hw
-                ty = random.uniform(-0.06, 0.06) * hh
-                cx, cy = hw / 2.0, hh / 2.0
-                rad = math.radians(ang)
-                c_a, s_a = math.cos(rad), math.sin(rad)
-                a00, a01 = c_a * sx, -s_a * sy
-                a10, a11 = s_a * sx, c_a * sy
-                mat = np.array(
-                    [
-                        [a00, a01, cx - (a00 * cx + a01 * cy) + tx],
-                        [a10, a11, cy - (a10 * cx + a11 * cy) + ty],
-                    ],
-                    dtype=np.float32,
-                )
-                t = cv2.warpAffine(t, mat, (hw, hh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
-
-            # 2. Giả lập bóng tối hốc mắt / lệch sáng hướng (giảm FPR trên mắt tối)
-            if random.random() < 0.55:
-                t = self._add_local_shadow(t)
-
-            # 3. Phá vỡ shortcut độ sắc nét / giả lập webcam laptop độ phân giải mềm (22-60px)
-            r_blur = random.random()
-            if r_blur < 0.30:
-                k = random.choice([3, 5])
-                t = cv2.GaussianBlur(t, (k, k), sigmaX=random.uniform(0.4, 1.8))
-            elif r_blur < 0.60:
-                ds = random.randint(22, 60)
-                t = cv2.resize(
-                    cv2.resize(t, (ds, ds), interpolation=cv2.INTER_AREA),
-                    (hw, hh),
-                    interpolation=cv2.INTER_LINEAR,
-                )
-            elif r_blur < 0.72:
-                blurred = cv2.GaussianBlur(t, (0, 0), sigmaX=1.0)
-                t = cv2.addWeighted(t, 1.35, blurred, -0.35, 0)
-
-            # 3. Gamma + Contrast + Brightness jitter
-            if random.random() < 0.85:
-                f = t.astype(np.float32) / 255.0
-                gamma = random.uniform(0.65, 1.50)
-                f = np.power(np.clip(f, 1e-4, 1.0), gamma)
-                alpha = random.uniform(0.75, 1.30)
-                beta = random.uniform(-0.12, 0.12)
-                f = np.clip((f - 0.5) * alpha + 0.5 + beta, 0.0, 1.0)
-                t = (f * 255.0).astype(np.uint8)
-
-            # 4. Nhiễu cảm biến nhẹ
-            if random.random() < 0.30:
-                noise = np.random.normal(0.0, random.uniform(3.0, 10.0), t.shape)
-                t = np.clip(t.astype(np.float32) + noise, 0.0, 255.0).astype(np.uint8)
-
-            aug_tiles.append(t)
-
-        grid_out = np.vstack([np.hstack([aug_tiles[0], aug_tiles[1]]), np.hstack([aug_tiles[2], aug_tiles[3]])])
+        grid_out = np.vstack([np.hstack([tl, tr]), np.hstack([bl, br])])
         tensor = self._to_tensor(Image.fromarray(grid_out))
         if self.erasing > 0.0 and random.random() < self.erasing:
             tensor = self._random_erasing(tensor)
@@ -868,10 +881,81 @@ def _build_subject_balanced_dataset(
     return work_dir, info
 
 
-def _build_model_soup_checkpoint(ckpt_paths: Sequence[Path], out_path: Path) -> Path:
-    """Trung bình trọng số (Uniform Model Soup / SWA) từ top-K checkpoint Ultralytics để giảm phương sai."""
+def _recompute_bn_stats(
+    net: torch.nn.Module,
+    sample_paths: Sequence[Path],
+    img_size: int = YOLO_IMG_SIZE,
+    device: Optional[torch.device] = None,
+    batch_size: int = 64,
+    max_samples: int = 1024,
+) -> None:
+    """
+    Cập nhật lại thống kê BatchNorm (running_mean, running_var) sau khi trung bình trọng số
+    (Model Soup / SWA) bằng một lượt forward pass không gradient trên tập Train.
+    """
+    if not sample_paths:
+        return
+    bn_layers = [m for m in net.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+    if not bn_layers:
+        return
+
+    dev = device if device is not None else next(net.parameters()).device
+    orig_dtype = next(net.parameters()).dtype
+    was_training = net.training
+    net.to(dev).float()
+
+    momenta: Dict[torch.nn.Module, Optional[float]] = {}
+    for m in bn_layers:
+        m.reset_running_stats()
+        momenta[m] = m.momentum
+        m.momentum = None  # Dùng cumulative moving average chính xác như torch.optim.swa_utils.update_bn
+
+    chosen = list(sample_paths)
+    if len(chosen) > max_samples:
+        step_idx = np.linspace(0, len(chosen) - 1, max_samples, dtype=int)
+        chosen = [chosen[i] for i in step_idx]
+
+    net.train()
+    with torch.no_grad():
+        for start in range(0, len(chosen), batch_size):
+            batch_imgs: List[np.ndarray] = []
+            for p in chosen[start : start + batch_size]:
+                im = cv2.imread(str(p))
+                if im is None:
+                    continue
+                if im.shape[:2] != (img_size, img_size):
+                    im = cv2.resize(im, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
+                batch_imgs.append(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
+            if len(batch_imgs) < 2:
+                continue
+            arr = np.stack(batch_imgs, axis=0)
+            t_in = torch.from_numpy(arr).permute(0, 3, 1, 2).to(dev, non_blocking=True).float().div_(255.0)
+            _ = net(t_in)
+
+    for m, mom in momenta.items():
+        m.momentum = mom
+    net.to(dtype=orig_dtype)
+    if not was_training:
+        net.eval()
+
+
+def _build_model_soup_checkpoint(
+    ckpt_paths: Sequence[Path],
+    out_path: Path,
+    bn_data_dir: Optional[Path] = None,
+    img_size: int = YOLO_IMG_SIZE,
+    device: Optional[torch.device] = None,
+) -> Path:
+    """
+    Trung bình trọng số (Uniform Model Soup / SWA) từ top-K checkpoint Ultralytics
+    kèm tái tính thống kê BatchNorm (`_recompute_bn_stats`) trên tập Train để đảm bảo tính hợp lệ toán học.
+    """
     ckpts = [torch.load(p, map_location="cpu", weights_only=False) for p in ckpt_paths]
     base = copy.deepcopy(ckpts[0])
+    train_sample_paths: List[Path] = []
+    if bn_data_dir is not None and Path(bn_data_dir).exists():
+        train_sample_paths = [p for p, _ in get_image_paths(Path(bn_data_dir), split="train")]
+
     for key in ("model", "ema"):
         if base.get(key) is None:
             continue
@@ -885,6 +969,14 @@ def _build_model_soup_checkpoint(ckpt_paths: Sequence[Path], out_path: Path) -> 
             else:
                 sd_avg[k] = v
         base[key].load_state_dict(sd_avg)
+        if train_sample_paths:
+            _recompute_bn_stats(
+                base[key],
+                sample_paths=train_sample_paths,
+                img_size=img_size,
+                device=device,
+            )
+            base[key].cpu()
     torch.save(base, out_path)
     return out_path
 
@@ -1152,7 +1244,7 @@ def train_yolo_model(
     use_model_soup: bool = True,
     soup_top_k: int = 3,
     use_multi_roi_aug: bool = True,
-    use_tta: bool = False,
+    use_tta: bool = True,
     tune_threshold: bool = True,
     threshold: float = 0.50,
     img_size: int = YOLO_IMG_SIZE,
@@ -1436,9 +1528,15 @@ def train_yolo_model(
     if use_model_soup and len(epoch_ckpts) >= 2 and val_eval_cache["imgs"] is not None:
         ranked_ckpts = sorted(epoch_ckpts, key=lambda x: x[0], reverse=True)[: max(2, int(soup_top_k))]
         soup_pt = run_dir / "weights" / "best_soup.pt"
-        _build_model_soup_checkpoint([p for _, _, _, p in ranked_ckpts], soup_pt)
-        m_soup = YOLO(str(soup_pt))
         eval_dev = torch.device(f"cuda:{target_device}" if str(target_device).isdigit() and torch.cuda.is_available() else "cpu")
+        _build_model_soup_checkpoint(
+            [p for _, _, _, p in ranked_ckpts],
+            soup_pt,
+            bn_data_dir=Path(data_dir),
+            img_size=img_size,
+            device=eval_dev,
+        )
+        m_soup = YOLO(str(soup_pt))
         m_soup.model.to(eval_dev).eval()
         v_arr = val_eval_cache["imgs"]
         probs_soup: List[float] = []
@@ -1552,6 +1650,14 @@ def train_yolo_model(
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(best_pt_path, output_path)
+    # Nhúng ngưỡng decision_threshold trực tiếp vào checkpoint .pt để Wrapper không phụ thuộc file report JSON ngoài
+    try:
+        ckpt_meta = torch.load(output_path, map_location="cpu", weights_only=False)
+        if isinstance(ckpt_meta, dict):
+            ckpt_meta["decision_threshold"] = float(best_threshold)
+            torch.save(ckpt_meta, output_path)
+    except Exception:
+        pass
     model_size_mb = output_path.stat().st_size / (1024 * 1024)
 
     per_subj_info = compute_per_subject_metrics(
@@ -1730,7 +1836,7 @@ def evaluate_existing_yolo_run(
     data_dir: Path = IMAGES_RGB_DIR,
     output_path: Path = MEMBER2_MODEL_PATH,
     img_size: int = YOLO_IMG_SIZE,
-    use_tta: bool = False,
+    use_tta: bool = True,
     tune_threshold: bool = True,
     threshold: float = 0.50,
     log_dir: Optional[Path] = None,
@@ -1746,10 +1852,12 @@ def evaluate_existing_yolo_run(
 
     if weights_path is not None:
         best_pt_path = Path(weights_path)
-    elif (run_dir / "weights" / "best_subject.pt").exists():
-        best_pt_path = run_dir / "weights" / "best_subject.pt"
     elif (run_dir / "weights" / "best.pt").exists():
         best_pt_path = run_dir / "weights" / "best.pt"
+    elif (run_dir / "weights" / "best_soup.pt").exists():
+        best_pt_path = run_dir / "weights" / "best_soup.pt"
+    elif (run_dir / "weights" / "best_subject.pt").exists():
+        best_pt_path = run_dir / "weights" / "best_subject.pt"
     elif Path(output_path).exists():
         best_pt_path = Path(output_path)
     else:

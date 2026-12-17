@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import threading
 from typing import Any, Dict, Optional, Union
 
 import cv2
 import numpy as np
+import torch
 
 from src.config import MEMBER2_MODEL_PATH, REPORT_DIR, YOLO_IMG_SIZE
 from src.models.base_model import BaseDrowsinessModel
@@ -32,7 +34,7 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
         img_size: int = YOLO_IMG_SIZE,
         use_tta: bool = True,
         decision_threshold: Optional[float] = None,
-        enable_pose_eye_calibration: bool = True,
+        enable_pose_eye_calibration: bool = False,
     ) -> None:
         super().__init__(
             model_path=model_path,
@@ -48,12 +50,13 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
         self.img_size = int(img_size)
         self.use_tta = bool(use_tta)
         self.enable_pose_eye_calibration = bool(enable_pose_eye_calibration)
+        self._predict_lock = threading.Lock()
         self.model = YOLO(str(self.model_path))
         self._drowsy_class_idx = self._resolve_drowsy_class_idx()
         self.decision_threshold = (
             float(np.clip(decision_threshold, 0.35, 0.75))
             if decision_threshold is not None
-            else self._load_calibrated_threshold()
+            else self._load_calibrated_threshold(self.model_path)
         )
 
     def _resolve_drowsy_class_idx(self) -> int:
@@ -67,32 +70,45 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
         return 1
 
     @staticmethod
-    def _load_calibrated_threshold() -> float:
-        """Đọc ngưỡng tối ưu theo Val từ báo cáo YOLO (giới hạn an toàn [0.40, 0.72])."""
+    def _load_calibrated_threshold(model_path: Optional[Path] = None) -> float:
+        """
+        Đọc ngưỡng tối ưu theo Val:
+          1. Ưu tiên đọc trực tiếp metadata `decision_threshold` nhúng trong checkpoint `.pt`.
+          2. Fallback sang `reports/member2_yolo11n_report.json` (`best_val_threshold`).
+          3. Mặc định 0.50 nếu không có.
+        """
+        if model_path is not None and Path(model_path).exists():
+            try:
+                ckpt = torch.load(model_path, map_location="cpu", weights_only=False)
+                if isinstance(ckpt, dict) and ckpt.get("decision_threshold") is not None:
+                    return float(np.clip(float(ckpt["decision_threshold"]), 0.35, 0.75))
+            except Exception:
+                pass
         report_path = REPORT_DIR / "member2_yolo11n_report.json"
         if report_path.exists():
             try:
                 data = json.loads(report_path.read_text(encoding="utf-8"))
                 th = data.get("extra", {}).get("best_val_threshold")
                 if th is not None:
-                    return float(np.clip(float(th), 0.40, 0.72))
+                    return float(np.clip(float(th), 0.35, 0.75))
             except Exception:
                 pass
         return 0.50
 
     def predict_raw_drowsy_prob(self, face_rgb: np.ndarray) -> float:
-        """Suy luận thuần thị giác từ ảnh Eye-Mouth 4-Grid RGB 224x224 (chưa hiệu chuẩn pose/EAR)."""
+        """Suy luận thuần thị giác từ ảnh Eye-Mouth 4-Grid RGB 224x224 (thread-safe)."""
         face_bgr = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2BGR)
         sources = (
             [face_bgr, flip_multi_roi_grid_horizontal(face_bgr, dual_eyelid_br=True)]
             if self.use_tta
             else face_bgr
         )
-        results = self.model.predict(
-            source=sources,
-            imgsz=self.img_size,
-            verbose=False,
-        )
+        with self._predict_lock:
+            results = self.model.predict(
+                source=sources,
+                imgsz=self.img_size,
+                verbose=False,
+            )
         if not results or results[0].probs is None:
             return 0.0
 

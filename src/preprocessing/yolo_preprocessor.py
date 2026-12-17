@@ -615,20 +615,11 @@ class YOLOPreprocessor:
         if self.detector is not None and self.detector.is_available:
             det = self.detector.detect(frame_bgr)
             if det is not None:
-                use_pts_5 = det["landmarks_5pts"]
-                det_name = "yunet"
-                if mp_5pts is not None:
-                    mp_roll = self._compute_eye_roll_deg(mp_5pts)
-                    yn_roll = self._compute_eye_roll_deg(use_pts_5)
-                    mp_iod = float(np.linalg.norm(mp_5pts[1] - mp_5pts[0]))
-                    if mp_iod >= 10.0 and (abs(mp_roll) >= 10.0 or abs(mp_roll - yn_roll) >= 3.5):
-                        use_pts_5 = mp_5pts
-                        det_name = "yunet+mp_roll"
                 return self._transform_with_5pts(
                     frame_bgr=frame_bgr,
-                    pts_5=use_pts_5,
+                    pts_5=det["landmarks_5pts"],
                     bbox=det["bbox"],
-                    detector_name=det_name,
+                    detector_name="yunet",
                 )
 
         h, w = frame_bgr.shape[:2]

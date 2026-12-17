@@ -6,6 +6,8 @@
   const api = window.ApiClient;
   const FRAME_INTERVAL_MS = 85;
   const DROWSY_THRESHOLD = 0.5;
+  const MAR_YAWN_THRESHOLD = 0.20;
+  const MAR_YAWN_RESET_THRESHOLD = 0.12;
   const ALARM_REPEAT_MS = 1800;
 
   const state = {
@@ -224,14 +226,14 @@
       return;
     }
 
-    if (mar >= 0.55) {
+    if (mar >= MAR_YAWN_THRESHOLD) {
       if (!state.yawnStartTs) state.yawnStartTs = Date.now();
       if (Date.now() - state.yawnStartTs >= 800 && !state.yawnCounted) {
         state.yawnCounted = true;
         state.yawnCount += 1;
         el.liveYawnsDetected.textContent = String(state.yawnCount);
       }
-    } else if (mar < 0.42) {
+    } else if (mar < MAR_YAWN_RESET_THRESHOLD) {
       state.yawnStartTs = null;
       state.yawnCounted = false;
     }

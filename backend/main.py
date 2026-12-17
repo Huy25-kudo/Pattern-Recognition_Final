@@ -14,6 +14,7 @@ Cách chạy từ thư mục gốc `drowsiness_project/`:
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 
@@ -70,7 +71,7 @@ def create_app() -> FastAPI:
 
     @application.post("/api/models/reload", include_in_schema=False)
     async def legacy_reload_models():
-        return model_service.scan_and_load()
+        return await asyncio.to_thread(model_service.scan_and_load)
 
     return application
 

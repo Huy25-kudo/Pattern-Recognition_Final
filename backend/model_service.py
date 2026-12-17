@@ -44,6 +44,7 @@ from src.config import (
     CLASS_DISPLAY_NAMES,
     DEFAULT_ALERT_SECONDS,
     DROWSY_PROB_THRESHOLD,
+    MAR_YAWN_THRESHOLD,
     MEMBER1_MODEL_PATH,
     MEMBER2_MODEL_PATH,
     MEMBER3_MODEL_PATH,
@@ -96,13 +97,27 @@ def decode_image_bytes(img_bytes: bytes) -> Optional[np.ndarray]:
         return None
 
 
-def decode_base64_image(data_url: str) -> Optional[np.ndarray]:
-    """Giải mã chuỗi ảnh Base64 hoặc Data URL thành mảng numpy BGR."""
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # Giới hạn 10 MB / ảnh mẫu
+
+
+def is_base64_oversized(data_url: str, max_bytes: int = MAX_IMAGE_BYTES) -> bool:
+    """Kiểm tra nhanh kích thước chuỗi Base64 trước khi giải mã để chống tấn công bộ nhớ."""
     if not data_url:
+        return False
+    encoded = data_url.split(",", 1)[1] if "," in data_url else data_url
+    max_b64_chars = int(math.ceil(max_bytes * 4.0 / 3.0)) + 16
+    return len(encoded) > max_b64_chars
+
+
+def decode_base64_image(data_url: str, max_bytes: int = MAX_IMAGE_BYTES) -> Optional[np.ndarray]:
+    """Giải mã chuỗi ảnh Base64 hoặc Data URL thành mảng numpy BGR (có kiểm tra giới hạn dung lượng)."""
+    if not data_url or is_base64_oversized(data_url, max_bytes=max_bytes):
         return None
     encoded = data_url.split(",", 1)[1] if "," in data_url else data_url
     try:
-        img_bytes = base64.b64decode(encoded)
+        img_bytes = base64.b64decode(encoded, validate=False)
+        if len(img_bytes) > max_bytes:
+            return None
         return decode_image_bytes(img_bytes)
     except Exception:
         return None
@@ -126,9 +141,9 @@ def _heuristic_drowsy_prob(ear_avg: float, mar: float, pitch: float) -> float:
     """
     # EAR thấp (< 0.23) làm tăng mạnh xác suất buồn ngủ
     ear_score = 1.0 / (1.0 + math.exp(22.0 * (ear_avg - 0.225)))
-    # MAR cao (> 0.55) biểu hiện ngáp
-    mar_score = 1.0 / (1.0 + math.exp(-10.0 * (mar - 0.56)))
-    # Gục đầu xuống (|Pitch| > 20 độ)
+    # MAR viền môi trong cao (>= MAR_YAWN_THRESHOLD = 0.20) biểu hiện ngáp
+    mar_score = 1.0 / (1.0 + math.exp(-22.0 * (mar - MAR_YAWN_THRESHOLD)))
+    # Gục đầu xuống (|Pitch| > 22 độ)
     pitch_score = 1.0 / (1.0 + math.exp(-0.18 * (abs(pitch) - 22.0)))
 
     combined = 0.65 * ear_score + 0.25 * mar_score + 0.10 * pitch_score
@@ -159,7 +174,7 @@ def _build_metrics(processed: Dict[str, Any], frame_shape: Optional[tuple] = Non
         roll=round(float(processed.get("roll", 0.0)), 2),
         bbox=norm_bbox,
         eye_state=_describe_eye_state(ear_avg),
-        yawn_detected=mar >= 0.55,
+        yawn_detected=mar >= MAR_YAWN_THRESHOLD,
     )
 
 
@@ -198,11 +213,14 @@ class DrowsinessModelService:
         return self._static_face_processor is not None
 
     def scan_and_load(self) -> ModelCatalogResponse:
-        """Quét thư mục saved_models/ và nạp an toàn các mô hình có sẵn (chống crash)."""
+        """
+        Quét thư mục saved_models/ và nạp an toàn các mô hình có sẵn bằng cơ chế
+        atomic dict swap — đảm bảo không bao giờ làm trống state khi đang có request đồng thời.
+        """
         with self._reload_lock:
-            self.models.clear()
-            self.statuses.clear()
-            self.default_model_id = None
+            new_models: Dict[str, BaseDrowsinessModel] = {}
+            new_statuses: Dict[str, ModelStatusItem] = {}
+            new_default_id: Optional[str] = None
 
             for spec in MODEL_SPECS:
                 model_id: str = spec["id"]
@@ -210,7 +228,7 @@ class DrowsinessModelService:
                 wrapper_cls: Type[BaseDrowsinessModel] = spec["wrapper_cls"]
 
                 if not model_path.exists():
-                    self.statuses[model_id] = ModelStatusItem(
+                    new_statuses[model_id] = ModelStatusItem(
                         id=model_id,
                         label=spec["label"],
                         short_name=spec["short_name"],
@@ -224,8 +242,8 @@ class DrowsinessModelService:
 
                 try:
                     instance = wrapper_cls(model_path=model_path)
-                    self.models[model_id] = instance
-                    self.statuses[model_id] = ModelStatusItem(
+                    new_models[model_id] = instance
+                    new_statuses[model_id] = ModelStatusItem(
                         id=model_id,
                         label=spec["label"],
                         short_name=spec["short_name"],
@@ -234,11 +252,11 @@ class DrowsinessModelService:
                         available=True,
                         status="Sẵn sàng",
                     )
-                    if self.default_model_id is None:
-                        self.default_model_id = model_id
+                    if new_default_id is None:
+                        new_default_id = model_id
                     logger.info("Đã nạp thành công mô hình [%s] từ %s", model_id, model_path)
                 except Exception as exc:
-                    self.statuses[model_id] = ModelStatusItem(
+                    new_statuses[model_id] = ModelStatusItem(
                         id=model_id,
                         label=spec["label"],
                         short_name=spec["short_name"],
@@ -249,29 +267,43 @@ class DrowsinessModelService:
                     )
                     logger.warning("Không thể nạp mô hình [%s]: %s", model_id, exc)
 
+            # Atomic swap: các luồng đọc snapshot cũ/mới đều nhất quán, không bao giờ gặp KeyError
+            self.models = new_models
+            self.statuses = new_statuses
+            self.default_model_id = new_default_id
+
         return self.get_catalog()
 
     def get_catalog(self) -> ModelCatalogResponse:
+        statuses = self.statuses
         return ModelCatalogResponse(
-            models=[self.statuses[spec["id"]] for spec in MODEL_SPECS if spec["id"] in self.statuses],
+            models=[statuses[spec["id"]] for spec in MODEL_SPECS if spec["id"] in statuses],
             default_model_id=self.default_model_id,
             threshold=DROWSY_PROB_THRESHOLD,
             default_alert_seconds=DEFAULT_ALERT_SECONDS,
         )
 
+    def resolve_model(
+        self,
+        requested_model_id: Optional[str],
+    ) -> tuple[Optional[BaseDrowsinessModel], Optional[str], Dict[str, ModelStatusItem]]:
+        """Lấy nhất quán snapshot (model, active_id, statuses) chống race condition khi reload."""
+        models = self.models
+        statuses = self.statuses
+        default_id = self.default_model_id
+        if requested_model_id and requested_model_id in models:
+            return models[requested_model_id], requested_model_id, statuses
+        if requested_model_id is None and default_id and default_id in models:
+            return models[default_id], default_id, statuses
+        return None, None, statuses
+
     def get_model(self, model_id: Optional[str]) -> Optional[BaseDrowsinessModel]:
-        if model_id and model_id in self.models:
-            return self.models[model_id]
-        if model_id is None and self.default_model_id and self.default_model_id in self.models:
-            return self.models[self.default_model_id]
-        return None
+        model, _, _ = self.resolve_model(model_id)
+        return model
 
     def resolve_active_model_id(self, requested_model_id: Optional[str]) -> Optional[str]:
-        if requested_model_id and requested_model_id in self.models:
-            return requested_model_id
-        if requested_model_id is None and self.default_model_id in self.models:
-            return self.default_model_id
-        return None
+        _, active_id, _ = self.resolve_model(requested_model_id)
+        return active_id
 
     def process_static_frame(self, frame_bgr: np.ndarray) -> Dict[str, Any]:
         if self._static_face_processor is None:
@@ -292,8 +324,11 @@ class DrowsinessModelService:
         metrics = _build_metrics(processed, frame_bgr.shape)
         face_detected = bool(processed["face_detected"])
 
+        active_model, active_id, statuses = self.resolve_model(model_id)
         if not face_detected:
             latency_ms = (time.perf_counter() - t0) * 1000.0
+            resolved_id = model_id or self.default_model_id
+            status_obj = statuses.get(resolved_id) if resolved_id else None
             return PredictionResponse(
                 face_detected=False,
                 prediction_class=None,
@@ -302,17 +337,15 @@ class DrowsinessModelService:
                 alert_prob=0.0,
                 confidence=0.0,
                 threshold=threshold,
-                model_id=model_id or self.default_model_id,
-                model_name=self.statuses[model_id].short_name if model_id in self.statuses else "None",
-                model_ready=bool(self.get_model(model_id)),
+                model_id=resolved_id,
+                model_name=status_obj.short_name if status_obj is not None else "None",
+                model_ready=active_model is not None,
                 inference_mode="no_face",
                 latency_ms=round(latency_ms, 2),
                 metrics=metrics,
                 warning="Không tìm thấy khuôn mặt rõ nét trong ảnh mẫu đầu vào.",
             )
 
-        active_model = self.get_model(model_id)
-        active_id = self.resolve_active_model_id(model_id)
         warning_msg: Optional[str] = None
 
         if active_model is not None and active_id is not None:
@@ -320,6 +353,7 @@ class DrowsinessModelService:
             alert_prob = float(np.clip(1.0 - drowsy_prob, 0.0, 1.0))
             pred_cls = int(drowsy_prob >= threshold)
             latency_ms = (time.perf_counter() - t0) * 1000.0
+            status_obj = statuses.get(active_id)
             return PredictionResponse(
                 face_detected=True,
                 prediction_class=pred_cls,
@@ -329,7 +363,7 @@ class DrowsinessModelService:
                 confidence=round(max(drowsy_prob, alert_prob), 4),
                 threshold=threshold,
                 model_id=active_id,
-                model_name=self.statuses[active_id].label,
+                model_name=status_obj.label if status_obj is not None else active_model.display_name,
                 model_ready=True,
                 inference_mode="ml_model",
                 latency_ms=round(latency_ms, 2),
@@ -337,9 +371,10 @@ class DrowsinessModelService:
                 warning=None,
             )
 
+        requested_status = statuses.get(model_id) if model_id else None
         requested_label = (
-            self.statuses[model_id].file_name
-            if model_id in self.statuses
+            requested_status.file_name
+            if requested_status is not None
             else "saved_models/*.joblib / *.pt"
         )
         if allow_heuristic_fallback:
@@ -417,7 +452,9 @@ class DrowsinessModelService:
         }
         metrics = _build_metrics(processed, None)
 
-        xgb_model = self.models.get("xgb")
+        xgb_model, _, statuses = self.resolve_model("xgb")
+        xgb_status = statuses.get("xgb")
+        xgb_label = xgb_status.label if xgb_status is not None else MODEL_SPECS[0]["label"]
         if xgb_model is not None:
             drowsy_prob = float(xgb_model.predict_drowsy_prob(processed))
             alert_prob = float(np.clip(1.0 - drowsy_prob, 0.0, 1.0))
@@ -432,7 +469,7 @@ class DrowsinessModelService:
                 confidence=round(max(drowsy_prob, alert_prob), 4),
                 threshold=sample.threshold,
                 model_id="xgb",
-                model_name=self.statuses["xgb"].label,
+                model_name=xgb_label,
                 model_ready=True,
                 inference_mode="ml_model",
                 latency_ms=round(latency_ms, 2),
@@ -475,7 +512,7 @@ class DrowsinessModelService:
             confidence=0.0,
             threshold=sample.threshold,
             model_id="xgb",
-            model_name=self.statuses["xgb"].label,
+            model_name=xgb_label,
             model_ready=False,
             inference_mode="unavailable",
             latency_ms=round(latency_ms, 2),
@@ -498,10 +535,12 @@ class DrowsinessModelService:
         results: List[SingleModelCompareItem] = []
         votes: List[int] = []
 
+        models_snapshot = self.models
+        statuses_snapshot = self.statuses
         for spec in MODEL_SPECS:
             mid = spec["id"]
-            status_item = self.statuses.get(mid)
-            model = self.models.get(mid)
+            status_item = statuses_snapshot.get(mid)
+            model = models_snapshot.get(mid)
 
             if not face_detected:
                 results.append(

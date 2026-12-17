@@ -79,7 +79,7 @@ class FeatureSampleRequest(BaseModel):
                     "EAR_left": 0.16,
                     "EAR_right": 0.17,
                     "EAR_avg": 0.165,
-                    "MAR": 0.62,
+                    "MAR": 0.28,
                     "Pitch": 14.5,
                     "Yaw": -2.0,
                     "Roll": 1.2,
@@ -171,7 +171,7 @@ class FaceMetrics(BaseModel):
         description="Khung khuôn mặt chuẩn hóa [x1, y1, x2, y2] trong khoảng [0, 1]",
     )
     eye_state: str = Field(default="Unknown", description="Nhận định nhanh trạng thái mắt từ EAR")
-    yawn_detected: bool = Field(default=False, description="True nếu MAR vượt ngưỡng ngáp (>= 0.55)")
+    yawn_detected: bool = Field(default=False, description="True nếu MAR viền môi trong vượt ngưỡng ngáp (>= 0.20)")
 
 
 class PredictionResponse(BaseModel):

@@ -89,3 +89,5 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 DROWSY_PROB_THRESHOLD = 0.50       # Ngưỡng xác suất buồn ngủ (0.0 -> 1.0)
 DEFAULT_ALERT_SECONDS = 2.0        # Thời gian buồn ngủ liên tục để kích hoạt cảnh báo
 FACE_CROP_MARGIN = 0.20            # Mở rộng khung crop khuôn mặt thêm 20% để giữ trọn cằm/trán
+MAR_YAWN_THRESHOLD = 0.20          # Ngưỡng MAR (viền môi trong) kích hoạt phát hiện ngáp
+MAR_YAWN_RESET_THRESHOLD = 0.12    # Ngưỡng hồi trễ (hysteresis) kết thúc 1 lần ngáp

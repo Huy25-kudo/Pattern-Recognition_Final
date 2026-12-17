@@ -1,0 +1,71 @@
+{
+  "timestamp": "2026-12-17T19:27:42",
+  "num_frames": 100,
+  "device": "cuda",
+  "device_label": "CUDA (NVIDIA GeForce RTX 3050 Laptop GPU)",
+  "models": {
+    "member1_xgboost": {
+      "report_file": "member1_xgboost_report.json",
+      "pipeline": "MediaPipe FaceMesh -> TabularPreprocessor -> XGBoost",
+      "device": "cpu",
+      "preprocess": {
+        "mean_ms": 13.651,
+        "median_ms": 13.546,
+        "p95_ms": 15.216
+      },
+      "infer_only": {
+        "mean_ms": 3.037,
+        "median_ms": 3.013,
+        "p95_ms": 3.546
+      },
+      "e2e": {
+        "mean_ms": 16.688,
+        "median_ms": 16.601,
+        "p95_ms": 18.502
+      },
+      "e2e_fps": 59.92
+    },
+    "member2_yolo11n": {
+      "report_file": "member2_yolo11n_report.json",
+      "pipeline": "OpenCV YuNet -> YOLOPreprocessor (4-Grid Gray) -> YOLO11n-cls (TTA)",
+      "device": "cuda",
+      "preprocess": {
+        "mean_ms": 10.498,
+        "median_ms": 10.448,
+        "p95_ms": 11.428
+      },
+      "infer_only": {
+        "mean_ms": 23.537,
+        "median_ms": 24.448,
+        "p95_ms": 27.45
+      },
+      "e2e": {
+        "mean_ms": 34.035,
+        "median_ms": 34.799,
+        "p95_ms": 38.188
+      },
+      "e2e_fps": 29.38
+    },
+    "member3_ddamfn": {
+      "report_file": "member3_ddamfn_report.json",
+      "pipeline": "MediaPipe FaceMesh -> DDAMFNPreprocessor (ArcFace 112) -> DDAMFN",
+      "device": "cuda",
+      "preprocess": {
+        "mean_ms": 12.915,
+        "median_ms": 12.772,
+        "p95_ms": 14.509
+      },
+      "infer_only": {
+        "mean_ms": 17.771,
+        "median_ms": 18.563,
+        "p95_ms": 19.729
+      },
+      "e2e": {
+        "mean_ms": 30.686,
+        "median_ms": 31.331,
+        "p95_ms": 32.968
+      },
+      "e2e_fps": 32.59
+    }
+  }
+}

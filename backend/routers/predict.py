@@ -10,6 +10,7 @@ Các endpoint chính:
 
 from __future__ import annotations
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -17,8 +18,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from backend.dependencies import get_model_service
 from backend.model_service import (
     DrowsinessModelService,
+    MAX_IMAGE_BYTES,
     decode_base64_image,
     decode_image_bytes,
+    is_base64_oversized,
 )
 from backend.schemas import (
     Base64ImageRequest,
@@ -30,8 +33,6 @@ from backend.schemas import (
 from src.config import DROWSY_PROB_THRESHOLD
 
 router = APIRouter(prefix="/api/v1/predict", tags=["Inference (Sample -> JSON)"])
-
-MAX_IMAGE_BYTES = 10 * 1024 * 1024  # Giới hạn 10 MB / ảnh mẫu
 
 
 @router.post(
@@ -70,7 +71,7 @@ async def predict_image_upload(
             detail="Kích thước ảnh vượt quá giới hạn 10MB.",
         )
 
-    frame_bgr = decode_image_bytes(img_bytes)
+    frame_bgr = await asyncio.to_thread(decode_image_bytes, img_bytes)
     if frame_bgr is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -78,7 +79,8 @@ async def predict_image_upload(
         )
 
     try:
-        return service.predict_from_bgr(
+        return await asyncio.to_thread(
+            service.predict_from_bgr,
             frame_bgr=frame_bgr,
             model_id=model_id,
             threshold=threshold,
@@ -101,7 +103,13 @@ async def predict_image_base64(
     service: DrowsinessModelService = Depends(get_model_service),
 ) -> PredictionResponse:
     """Nhận chuỗi ảnh Base64/Data URL trong JSON body và trả về kết quả dự đoán JSON."""
-    frame_bgr = decode_base64_image(payload.image)
+    if is_base64_oversized(payload.image, max_bytes=MAX_IMAGE_BYTES):
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Kích thước ảnh Base64 vượt quá giới hạn 10MB.",
+        )
+
+    frame_bgr = await asyncio.to_thread(decode_base64_image, payload.image, MAX_IMAGE_BYTES)
     if frame_bgr is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -109,7 +117,8 @@ async def predict_image_base64(
         )
 
     try:
-        return service.predict_from_bgr(
+        return await asyncio.to_thread(
+            service.predict_from_bgr,
             frame_bgr=frame_bgr,
             model_id=payload.model_id,
             threshold=payload.threshold,
@@ -135,7 +144,7 @@ async def predict_from_features(
     Nhận 1 mẫu đặc trưng hình học `[EAR_left, EAR_right, EAR_avg, MAR, Pitch, Yaw, Roll]`
     và trả về dự đoán JSON từ mô hình XGBoost (Thành viên 1).
     """
-    return service.predict_from_features(sample)
+    return await asyncio.to_thread(service.predict_from_features, sample)
 
 
 @router.post(
@@ -166,7 +175,7 @@ async def compare_models_on_image(
             detail="Kích thước ảnh vượt quá giới hạn 10MB.",
         )
 
-    frame_bgr = decode_image_bytes(img_bytes)
+    frame_bgr = await asyncio.to_thread(decode_image_bytes, img_bytes)
     if frame_bgr is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -174,7 +183,11 @@ async def compare_models_on_image(
         )
 
     try:
-        return service.compare_models_on_bgr(frame_bgr=frame_bgr, threshold=threshold)
+        return await asyncio.to_thread(
+            service.compare_models_on_bgr,
+            frame_bgr=frame_bgr,
+            threshold=threshold,
+        )
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

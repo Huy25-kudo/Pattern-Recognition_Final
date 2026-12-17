@@ -367,10 +367,10 @@
   // TAB 3 — MÔ PHỎNG CHỈ SỐ (TABULAR API)
   // ===========================================================================
   const PRESETS = {
-    alert: { l: 0.31, r: 0.32, m: 0.22, p: 1.5 },
-    drowsy_eyes: { l: 0.14, r: 0.15, m: 0.28, p: 10.0 },
-    yawning: { l: 0.21, r: 0.22, m: 0.72, p: 6.0 },
-    head_nod: { l: 0.17, r: 0.16, m: 0.45, p: 28.0 },
+    alert: { l: 0.31, r: 0.32, m: 0.01, p: 1.5 },
+    drowsy_eyes: { l: 0.14, r: 0.15, m: 0.02, p: 10.0 },
+    yawning: { l: 0.21, r: 0.22, m: 0.28, p: 6.0 },
+    head_nod: { l: 0.17, r: 0.16, m: 0.08, p: 28.0 },
   };
 
   async function runFeaturePredict() {

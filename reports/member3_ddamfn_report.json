@@ -1,0 +1,56 @@
+{
+  "model_name": "Member3_DDAMFN",
+  "timestamp": "2026-12-18T04:00:11",
+  "num_test_samples": 5550,
+  "accuracy": 0.6978,
+  "precision": 0.6473,
+  "recall": 0.9457,
+  "f1_score": 0.7685,
+  "roc_auc": 0.8968,
+  "latency_ms": 3.282,
+  "fps": 304.7,
+  "confusion_matrix": [
+    [
+      1089,
+      1517
+    ],
+    [
+      160,
+      2784
+    ]
+  ],
+  "extra": {
+    "model_size_mb": 16.382,
+    "num_params": 4132618,
+    "device": "cuda",
+    "pretrained_from": "ddamfn_affectnet8.pth",
+    "best_epoch": 2,
+    "best_val_auc": 0.9694,
+    "best_val_f1_at_0.5": 0.8625,
+    "decision_threshold": 0.345,
+    "val_balanced_accuracy_at_threshold": 0.937,
+    "test_balanced_accuracy": 0.6818,
+    "evaluation_split": "DDAMFN-only driver-group holdout",
+    "split_samples": {
+      "train": 29313,
+      "val": 6913,
+      "test": 5550
+    },
+    "split_drivers": {
+      "train": 20,
+      "val": 4,
+      "test": 4
+    },
+    "e2e_benchmark": {
+      "pipeline": "MediaPipe FaceMesh -> DDAMFNPreprocessor (ArcFace 112) -> DDAMFN++ (CUDA Graph)",
+      "device": "cuda",
+      "device_label": "CUDA (NVIDIA GeForce RTX 3050 Laptop GPU)",
+      "num_frames": 100,
+      "preprocess_ms": 10.972,
+      "infer_only_ms": 8.198,
+      "e2e_latency_ms": 19.17,
+      "e2e_p95_ms": 19.527,
+      "e2e_fps": 52.16
+    }
+  }
+}

@@ -77,6 +77,17 @@
     "latency_median_ms": 7.602,
     "latency_p95_ms": 10.054,
     "train_log_csv": "D:\\PR\\Pattern-Recognition_Final\\reports\\member2_yolo11n_train_log.csv",
-    "train_log_txt": "D:\\PR\\Pattern-Recognition_Final\\reports\\member2_yolo11n_train_log.txt"
+    "train_log_txt": "D:\\PR\\Pattern-Recognition_Final\\reports\\member2_yolo11n_train_log.txt",
+    "e2e_benchmark": {
+      "pipeline": "OpenCV YuNet -> YOLOPreprocessor (4-Grid Gray) -> YOLO11n-cls (TTA)",
+      "device": "cuda",
+      "device_label": "CUDA (NVIDIA GeForce RTX 3050 Laptop GPU)",
+      "num_frames": 100,
+      "preprocess_ms": 10.498,
+      "infer_only_ms": 23.537,
+      "e2e_latency_ms": 34.035,
+      "e2e_p95_ms": 38.188,
+      "e2e_fps": 29.38
+    }
   }
 }

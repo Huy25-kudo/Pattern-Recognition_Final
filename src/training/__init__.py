@@ -16,6 +16,7 @@ from src.training.prepare_dataset import (
     rebuild_yolo_dataset,
     resplit_existing_datasets,
 )
+from src.training.benchmark_e2e import run_e2e_benchmark
 from src.training.train_ddamfn import train_ddamfn_model
 from src.training.train_xgb import train_xgboost_model
 from src.training.train_yolo import train_yolo_model
@@ -31,4 +32,5 @@ __all__ = [
     "train_xgboost_model",
     "train_yolo_model",
     "train_ddamfn_model",
+    "run_e2e_benchmark",
 ]

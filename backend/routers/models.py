@@ -4,6 +4,8 @@ Router quản lý danh mục 3 mô hình Plug-and-Play và báo cáo đánh giá
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends
 
 from backend.dependencies import get_model_service
@@ -34,7 +36,7 @@ async def reload_models(
     service: DrowsinessModelService = Depends(get_model_service),
 ) -> ModelCatalogResponse:
     """Quét lại thư mục `saved_models/` để nạp mô hình mới huấn luyện mà không cần restart server."""
-    return service.scan_and_load()
+    return await asyncio.to_thread(service.scan_and_load)
 
 
 @router.get(

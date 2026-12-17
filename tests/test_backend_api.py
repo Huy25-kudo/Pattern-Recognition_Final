@@ -79,7 +79,7 @@ class TestProject1BackendAPI(unittest.TestCase):
         alert_payload = {
             "EAR_left": 0.31,
             "EAR_right": 0.32,
-            "MAR": 0.22,
+            "MAR": 0.01,
             "Pitch": 1.0,
             "Yaw": 0.0,
             "Roll": 0.0,
@@ -90,13 +90,14 @@ class TestProject1BackendAPI(unittest.TestCase):
         self.assertEqual(r_alert.status_code, 200)
         d_alert = r_alert.json()
         self.assertTrue(d_alert["face_detected"])
+        self.assertFalse(d_alert["metrics"]["yawn_detected"])
         self.assertEqual(d_alert["prediction_class"], 0)
         self.assertAlmostEqual(d_alert["drowsy_prob"] + d_alert["alert_prob"], 1.0, places=3)
 
         drowsy_payload = {
             "EAR_left": 0.13,
             "EAR_right": 0.14,
-            "MAR": 0.72,
+            "MAR": 0.28,
             "Pitch": 22.0,
             "Yaw": -2.0,
             "Roll": 4.0,
@@ -106,8 +107,17 @@ class TestProject1BackendAPI(unittest.TestCase):
         r_drowsy = self.client.post("/api/v1/predict/features", json=drowsy_payload)
         self.assertEqual(r_drowsy.status_code, 200)
         d_drowsy = r_drowsy.json()
+        self.assertTrue(d_drowsy["metrics"]["yawn_detected"])
         self.assertEqual(d_drowsy["prediction_class"], 1)
         self.assertGreater(d_drowsy["drowsy_prob"], d_alert["drowsy_prob"])
+
+    def test_predict_image_base64_rejects_oversized_payload(self) -> None:
+        oversized_b64 = "data:image/jpeg;base64," + ("A" * (14 * 1024 * 1024))
+        resp = self.client.post(
+            "/api/v1/predict/image-base64",
+            json={"image": oversized_b64, "threshold": 0.5},
+        )
+        self.assertEqual(resp.status_code, 413)
 
     def test_predict_features_validation_error(self) -> None:
         bad_payload = {"EAR_left": -5.0, "EAR_right": 0.3, "MAR": 0.2}
