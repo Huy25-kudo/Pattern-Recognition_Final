@@ -19,7 +19,11 @@ from src.config import DDAMFN_IMG_SIZE, FACE_CROP_MARGIN, YOLO_IMG_SIZE
 from src.preprocessing.ddamfn_preprocessor import ARCFACE_REF_5PTS, DDAMFNPreprocessor, align_face
 from src.preprocessing.face_mesh import FaceLandmarkExtractor
 from src.preprocessing.tabular_preprocessor import TabularPreprocessor
-from src.preprocessing.yolo_preprocessor import YOLOPreprocessor
+from src.preprocessing.yolo_preprocessor import (
+    YOLOPreprocessor,
+    YuNetFaceDetector,
+    flip_multi_roi_grid_horizontal,
+)
 
 __all__ = [
     "ARCFACE_REF_5PTS",
@@ -27,6 +31,8 @@ __all__ = [
     "FaceLandmarkExtractor",
     "TabularPreprocessor",
     "YOLOPreprocessor",
+    "YuNetFaceDetector",
+    "flip_multi_roi_grid_horizontal",
     "DDAMFNPreprocessor",
     "FaceProcessor",
 ]

@@ -7,15 +7,25 @@ Package huấn luyện đã tách riêng biệt cho từng mô hình:
 - `train_ddamfn.py`    : [Model 3 — DDAMFN] Huấn luyện & đánh giá PyTorch DDAMFN + AttentionLoss
 """
 
-from src.training.prepare_dataset import build_synced_datasets, create_splits, discover_dataset_images
+from src.training.prepare_dataset import (
+    build_synced_datasets,
+    create_splits,
+    discover_dataset_images,
+    extract_subject_id,
+    rebuild_yolo_dataset,
+    resplit_existing_datasets,
+)
 from src.training.train_ddamfn import train_ddamfn_model
 from src.training.train_xgb import train_xgboost_model
 from src.training.train_yolo import train_yolo_model
 
 __all__ = [
+    "extract_subject_id",
     "discover_dataset_images",
     "create_splits",
     "build_synced_datasets",
+    "resplit_existing_datasets",
+    "rebuild_yolo_dataset",
     "train_xgboost_model",
     "train_yolo_model",
     "train_ddamfn_model",

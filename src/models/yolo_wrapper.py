@@ -13,6 +13,7 @@ import numpy as np
 
 from src.config import MEMBER2_MODEL_PATH, YOLO_IMG_SIZE
 from src.models.base_model import BaseDrowsinessModel
+from src.preprocessing.yolo_preprocessor import flip_multi_roi_grid_horizontal
 
 
 class YOLODrowsinessWrapper(BaseDrowsinessModel):
@@ -22,10 +23,11 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
         self,
         model_path: Union[str, Path] = MEMBER2_MODEL_PATH,
         img_size: int = YOLO_IMG_SIZE,
+        use_tta: bool = False,
     ) -> None:
         super().__init__(
             model_path=model_path,
-            display_name="Member 2 — YOLO11n-cls (RGB Face 224x224)",
+            display_name="Member 2 — YOLO11n-cls (YuNet Eye-Mouth Grayscale 224x224)",
         )
         try:
             from ultralytics import YOLO
@@ -35,6 +37,7 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
             ) from exc
 
         self.img_size = img_size
+        self.use_tta = bool(use_tta)
         self.model = YOLO(str(self.model_path))
         self._drowsy_class_idx = self._resolve_drowsy_class_idx()
 
@@ -50,9 +53,8 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
 
     def predict_drowsy_prob(self, processed_data: Dict[str, Any]) -> float:
         """
-        Dự đoán xác suất buồn ngủ từ ảnh khuôn mặt RGB 224x224.
-        Lưu ý: Ultralytics quy ước numpy array đầu vào là BGR (chuẩn OpenCV),
-        nên cần chuyển RGB -> BGR để đồng nhất 100% với ảnh huấn luyện trên đĩa.
+        Dự đoán xác suất buồn ngủ từ ảnh Multi-ROI 4-Grid RGB 224x224.
+        Hỗ trợ Tile-Safe Test-Time Augmentation (trung bình ảnh gốc + lật ngang đúng từng ô).
         """
         if not processed_data.get("face_detected", False):
             return 0.0
@@ -62,17 +64,29 @@ class YOLODrowsinessWrapper(BaseDrowsinessModel):
             return 0.0
 
         face_bgr = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2BGR)
+        sources = (
+            [face_bgr, flip_multi_roi_grid_horizontal(face_bgr, dual_eyelid_br=True)]
+            if self.use_tta
+            else face_bgr
+        )
         results = self.model.predict(
-            source=face_bgr,
+            source=sources,
             imgsz=self.img_size,
             verbose=False,
         )
         if not results or results[0].probs is None:
             return 0.0
 
-        probs = results[0].probs.data.detach().cpu().numpy()
-        if self._drowsy_class_idx >= len(probs):
+        probs_list = []
+        for res in results:
+            if res.probs is None:
+                continue
+            p_vec = res.probs.data.detach().cpu().numpy()
+            if self._drowsy_class_idx < len(p_vec):
+                probs_list.append(float(p_vec[self._drowsy_class_idx]))
+
+        if not probs_list:
             return 0.0
 
-        drowsy_prob = float(probs[self._drowsy_class_idx])
+        drowsy_prob = float(np.mean(probs_list))
         return float(np.clip(drowsy_prob, 0.0, 1.0))
