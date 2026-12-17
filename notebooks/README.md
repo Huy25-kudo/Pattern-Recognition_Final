@@ -8,7 +8,7 @@ Các thuật toán **tiền xử lý** (`src/preprocessing/`) và **huấn luy�
 | `01_prepare_data.ipynb` | Chạy chuẩn bị dữ liệu & **đối chiếu 4 cột** từ 1 ảnh gốc → 3 đầu vào sau tiền xử lý. | `src/training/prepare_dataset.py`, `src/preprocessing/*` |
 | `02_train_member1_xgb.ipynb` | Minh họa **Ảnh gốc → Đo landmark EAR/MAR/PnP → Vector chuẩn hóa StandardScaler** → Biểu đồ kết quả XGBoost. | `src/preprocessing/tabular_preprocessor.py`, `src/training/train_xgb.py` |
 | `03_train_member2_yolo.ipynb` | Minh họa **Ảnh gốc → Khung crop vuông → Ảnh RGB 224x224 → Ảnh Augmentation huấn luyện YOLO** → Kết quả & dự đoán mẫu. | `src/preprocessing/yolo_preprocessor.py`, `src/training/train_yolo.py` |
-| `04_train_member3_ddamfn.ipynb` | Minh họa **Ảnh gốc → 5 điểm mốc ArcFace → Ảnh warpAffine 112x112 → Tensor (3,112,112) huấn luyện DDAMFN** → Kết quả & dự đoán mẫu. | `src/preprocessing/ddamfn_preprocessor.py`, `src/training/train_ddamfn.py` |
+| `04_train_ddamfn.ipynb` | Minh họa **Ảnh gốc → 5 điểm mốc ArcFace → Ảnh warpAffine 112x112 → Tensor (3,112,112) huấn luyện DDAMFN** → Kết quả & dự đoán mẫu. | `src/preprocessing/ddamfn_preprocessor.py`, `src/training/train_ddamfn.py` |
 | `05_compare_results.ipynb` | Đọc `reports/*.json` và vẽ biểu đồ đối chiếu 3 mô hình. | `src/utils.py` |
 | `06_test_rest_api.ipynb` | Kiểm thử End-to-End gọi trực tiếp **Project 1 REST API** từ Notebook. | `backend/main.py` |
 
