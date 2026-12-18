@@ -26,6 +26,7 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+~$*
 
 # Datasets & training artifacts
 data/
