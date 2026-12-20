@@ -25,10 +25,6 @@
     yawnStartTs: null,
     yawnCounted: false,
     yawnCount: 0,
-    pomodoroMode: "study",
-    pomodoroRemainingSec: 25 * 60,
-    pomodoroRunning: false,
-    pomodoroTimer: null,
   };
 
   const el = {
@@ -55,12 +51,6 @@
     btnToggleSound: document.getElementById("btnToggleSound"),
     alertDelaySlider: document.getElementById("alertDelaySlider"),
     alertDelayValue: document.getElementById("alertDelayValue"),
-
-    pomodoroDisplay: document.getElementById("pomodoroDisplay"),
-    btnPomodoroStartPause: document.getElementById("btnPomodoroStartPause"),
-    btnPomodoroReset: document.getElementById("btnPomodoroReset"),
-    btnModeStudy: document.getElementById("btnModeStudy"),
-    btnModeBreak: document.getElementById("btnModeBreak"),
   };
 
   let audioCtx = null;
@@ -211,13 +201,6 @@
     el.focusBarFill.style.width = `${focusPct}%`;
     drawBbox(res.bbox, res.face_detected, prob >= DROWSY_THRESHOLD);
 
-    if (state.pomodoroMode === "break") {
-      el.statePill.textContent = "☕ Đang nghỉ giải lao";
-      el.screenAlertOverlay.classList.add("hidden");
-      el.drowsyBanner.classList.add("hidden");
-      return;
-    }
-
     if (!res.face_detected) {
       state.drowsyStartTs = null;
       el.statePill.textContent = "Không thấy khuôn mặt";
@@ -266,46 +249,6 @@
     }
   }
 
-  // Pomodoro gọn nhẹ
-  function renderPomodoro() {
-    const m = String(Math.floor(state.pomodoroRemainingSec / 60)).padStart(2, "0");
-    const s = String(state.pomodoroRemainingSec % 60).padStart(2, "0");
-    el.pomodoroDisplay.textContent = `${m}:${s}`;
-  }
-  function setPomodoroMode(mode) {
-    clearInterval(state.pomodoroTimer);
-    state.pomodoroRunning = false;
-    state.pomodoroMode = mode;
-    state.pomodoroRemainingSec = (mode === "study" ? 25 : 5) * 60;
-    el.btnPomodoroStartPause.textContent = "▶ Bắt đầu";
-    el.btnModeStudy.className = mode === "study" ? "px-2 py-0.5 rounded bg-indigo-600/30 text-indigo-300 font-medium" : "px-2 py-0.5 rounded bg-slate-800 text-slate-400";
-    el.btnModeBreak.className = mode === "break" ? "px-2 py-0.5 rounded bg-emerald-600/30 text-emerald-300 font-medium" : "px-2 py-0.5 rounded bg-slate-800 text-slate-400";
-    renderPomodoro();
-  }
-
-  el.btnPomodoroStartPause.addEventListener("click", () => {
-    if (state.pomodoroRunning) {
-      clearInterval(state.pomodoroTimer);
-      state.pomodoroRunning = false;
-      el.btnPomodoroStartPause.textContent = "▶ Tiếp tục";
-    } else {
-      state.pomodoroRunning = true;
-      el.btnPomodoroStartPause.textContent = "⏸ Tạm dừng";
-      state.pomodoroTimer = setInterval(() => {
-        if (state.pomodoroRemainingSec > 0) {
-          state.pomodoroRemainingSec -= 1;
-          renderPomodoro();
-        } else {
-          playChime();
-          setPomodoroMode(state.pomodoroMode === "study" ? "break" : "study");
-        }
-      }, 1000);
-    }
-  });
-  el.btnPomodoroReset.addEventListener("click", () => setPomodoroMode(state.pomodoroMode));
-  el.btnModeStudy.addEventListener("click", () => setPomodoroMode("study"));
-  el.btnModeBreak.addEventListener("click", () => setPomodoroMode("break"));
-
   el.btnToggleDetect.addEventListener("click", () => (state.isRunning ? stopDetection() : startDetection()));
   el.btnToggleSound.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
@@ -315,6 +258,4 @@
     state.alertThresholdSec = parseFloat(e.target.value);
     el.alertDelayValue.textContent = `${state.alertThresholdSec.toFixed(1)}s`;
   });
-
-  renderPomodoro();
 })();
