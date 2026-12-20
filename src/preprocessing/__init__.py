@@ -111,7 +111,11 @@ class FaceProcessor:
             "landmarks_5pts": None,
         }
 
-    def process(self, frame_bgr: Optional[np.ndarray]) -> Dict[str, Any]:
+    def process(
+        self,
+        frame_bgr: Optional[np.ndarray],
+        include_work_frame: bool = False,
+    ) -> Dict[str, Any]:
         """Chạy MediaPipe 1 lần (kèm bù sáng tự động nếu phòng quá tối) rồi ủy quyền cho 3 bộ tiền xử lý."""
         if frame_bgr is None or frame_bgr.size == 0:
             return self._empty_result()
@@ -125,7 +129,7 @@ class FaceProcessor:
         yolo_out = self.yolo.transform(work_bgr, pts)
         ddamfn_out = self.ddamfn.transform(work_bgr, pts)
 
-        return {
+        result: Dict[str, Any] = {
             "face_detected": True,
             "face_rgb": yolo_out["face_rgb"],
             "aligned_face": ddamfn_out["aligned_face"],
@@ -140,7 +144,13 @@ class FaceProcessor:
             "bbox": yolo_out["bbox"],
             "landmarks_468": pts,
             "landmarks_5pts": ddamfn_out["landmarks_5pts"],
+            "yolo_landmarks_5pts": yolo_out.get("landmarks_5pts"),
+            "yolo_roll_deg": float(yolo_out.get("roll_deg", 0.0)),
+            "yolo_detector": str(yolo_out.get("detector", "yunet")),
         }
+        if include_work_frame:
+            result["work_bgr"] = work_bgr
+        return result
 
     def close(self) -> None:
         self.extractor.close()

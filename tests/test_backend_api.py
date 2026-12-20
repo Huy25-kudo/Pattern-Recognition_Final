@@ -155,6 +155,58 @@ class TestProject1BackendAPI(unittest.TestCase):
         d_cmp = r_cmp.json()
         self.assertEqual(len(d_cmp["results"]), 3)
         self.assertIn("consensus_label", d_cmp)
+        self.assertIsNone(d_cmp.get("preprocessing_viz"))
+
+        # Khi bật include_visualizations=true trên ảnh không thấy mặt vẫn trả 200 an toàn
+        r_viz = self.client.post(
+            "/api/v1/predict/image",
+            files={"file": ("sample.jpg", img_bytes, "image/jpeg")},
+            data={"threshold": "0.5", "include_visualizations": "true"},
+        )
+        self.assertEqual(r_viz.status_code, 200)
+        self.assertIsNone(r_viz.json().get("preprocessing_viz"))
+
+    def test_build_preprocessing_viz_all_models(self) -> None:
+        from backend.model_service import build_preprocessing_viz
+
+        dummy_bgr = np.full((300, 300, 3), 140, dtype=np.uint8)
+        dummy_pts = np.zeros((468, 2), dtype=np.float32)
+        dummy_pts[:, 0] = np.linspace(80, 220, 468)
+        dummy_pts[:, 1] = np.linspace(80, 220, 468)
+        dummy_5pts = np.array(
+            [[100, 120], [180, 120], [140, 160], [115, 200], [165, 200]],
+            dtype=np.float32,
+        )
+        processed = {
+            "face_detected": True,
+            "work_bgr": dummy_bgr,
+            "landmarks_468": dummy_pts,
+            "landmarks_5pts": dummy_5pts,
+            "yolo_landmarks_5pts": dummy_5pts,
+            "yolo_roll_deg": 0.5,
+            "yolo_detector": "yunet",
+            "bbox": (60, 60, 240, 240),
+            "face_rgb": np.full((224, 224, 3), 128, dtype=np.uint8),
+            "aligned_face": np.full((112, 112, 3), 128, dtype=np.uint8),
+            "pitch": 1.0,
+            "yaw": 2.0,
+            "roll": 0.5,
+        }
+
+        v_xgb = build_preprocessing_viz("xgb", processed)
+        self.assertIsNotNone(v_xgb)
+        self.assertTrue(v_xgb.scan_image.startswith("data:image/jpeg;base64,"))
+        self.assertIsNone(v_xgb.model_input_image)
+
+        v_yolo = build_preprocessing_viz("yolo", processed)
+        self.assertIsNotNone(v_yolo)
+        self.assertTrue(v_yolo.scan_image.startswith("data:image/jpeg;base64,"))
+        self.assertTrue(v_yolo.model_input_image.startswith("data:image/png;base64,"))
+
+        v_ddamfn = build_preprocessing_viz("ddamfn", processed)
+        self.assertIsNotNone(v_ddamfn)
+        self.assertTrue(v_ddamfn.scan_image.startswith("data:image/jpeg;base64,"))
+        self.assertTrue(v_ddamfn.model_input_image.startswith("data:image/png;base64,"))
 
     def test_predict_image_rejects_invalid_bytes(self) -> None:
         resp = self.client.post(

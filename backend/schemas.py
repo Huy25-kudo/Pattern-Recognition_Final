@@ -151,6 +151,10 @@ class Base64ImageRequest(BaseModel):
         default=True,
         description="Nếu chưa có file trọng số trong saved_models/, dùng ước lượng EAR/MAR tạm thời",
     )
+    include_visualizations: bool = Field(
+        default=False,
+        description="Trả kèm ảnh quét khuôn mặt và ảnh đầu vào thực tế của mô hình (Data URL base64)",
+    )
 
 
 # ==============================================================================
@@ -172,6 +176,24 @@ class FaceMetrics(BaseModel):
     )
     eye_state: str = Field(default="Unknown", description="Nhận định nhanh trạng thái mắt từ EAR")
     yawn_detected: bool = Field(default=False, description="True nếu MAR viền môi trong vượt ngưỡng ngáp (>= 0.20)")
+
+
+class PreprocessingVizItem(BaseModel):
+    """Ảnh minh họa cách mô hình quét khuôn mặt và dữ liệu đầu vào thực tế (Data URL base64)."""
+
+    model_id: str
+    title: str
+    scan_image: Optional[str] = Field(
+        default=None,
+        description="Ảnh quét khuôn mặt kèm khung/landmarks/ROI (JPEG Data URL)",
+    )
+    scan_caption: Optional[str] = None
+    model_input_image: Optional[str] = Field(
+        default=None,
+        description="Ảnh thực tế nạp vào mô hình (PNG Data URL; None với XGBoost dạng bảng)",
+    )
+    model_input_caption: Optional[str] = None
+    extra_info: Optional[str] = None
 
 
 class PredictionResponse(BaseModel):
@@ -197,6 +219,10 @@ class PredictionResponse(BaseModel):
     latency_ms: float = Field(..., ge=0.0, description="Tổng thời gian xử lý + suy luận (ms)")
     metrics: FaceMetrics = Field(..., description="Các chỉ số EAR, MAR, Head Pose & Bounding Box")
     warning: Optional[str] = Field(default=None, description="Cảnh báo bổ sung (nếu có)")
+    preprocessing_viz: Optional[PreprocessingVizItem] = Field(
+        default=None,
+        description="Ảnh minh họa quá trình quét & ảnh đầu vào thực tế của mô hình (khi bật include_visualizations)",
+    )
 
 
 class SingleModelCompareItem(BaseModel):
@@ -223,6 +249,10 @@ class ComparePredictionResponse(BaseModel):
     results: List[SingleModelCompareItem]
     consensus_label: str = Field(..., description="Kết luận đa số từ các mô hình sẵn sàng")
     warning: Optional[str] = None
+    preprocessing_viz: Optional[List[PreprocessingVizItem]] = Field(
+        default=None,
+        description="Danh sách ảnh minh họa quá trình quét & đầu vào của cả 3 mô hình",
+    )
 
 
 # ==============================================================================

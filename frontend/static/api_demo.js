@@ -63,6 +63,23 @@
 
     jsonOutput: document.getElementById("demoJsonOutput"),
     btnCopyJson: document.getElementById("btnCopyDemoJson"),
+
+    // Cột giữa: Ảnh quét khuôn mặt & mốc
+    vizModelBadge: document.getElementById("vizModelBadge"),
+    vizEmptyState: document.getElementById("vizEmptyState"),
+    vizSingleContent: document.getElementById("vizSingleContent"),
+    vizCompareContent: document.getElementById("vizCompareContent"),
+    btnZoomScanImg: document.getElementById("btnZoomScanImg"),
+    vizScanImg: document.getElementById("vizScanImg"),
+    vizScanCaption: document.getElementById("vizScanCaption"),
+    vizExtraInfo: document.getElementById("vizExtraInfo"),
+
+    // Lightbox phóng to khi thuyết trình
+    vizLightboxModal: document.getElementById("vizLightboxModal"),
+    vizLightboxTitle: document.getElementById("vizLightboxTitle"),
+    vizLightboxImg: document.getElementById("vizLightboxImg"),
+    vizLightboxCaption: document.getElementById("vizLightboxCaption"),
+    btnCloseLightbox: document.getElementById("btnCloseLightbox"),
   };
 
   const tabEl = {
@@ -92,6 +109,117 @@
   let previewObjectUrl = null;
   let snapStream = null;
   let simTimer = null;
+  let lastBboxState = null;
+
+  function isSafeDataImageUrl(url) {
+    return typeof url === "string" && url.startsWith("data:image/");
+  }
+
+  function sanitizeJsonForDisplay(value) {
+    if (typeof value === "string" && value.startsWith("data:image/")) {
+      const approxKb = Math.max(1, Math.round((value.length * 0.75) / 1024));
+      return `[${value.slice(0, 26)}... ~${approxKb} KB]`;
+    }
+    if (Array.isArray(value)) {
+      return value.map(sanitizeJsonForDisplay);
+    }
+    if (value && typeof value === "object") {
+      const out = {};
+      Object.keys(value).forEach((k) => {
+        out[k] = sanitizeJsonForDisplay(value[k]);
+      });
+      return out;
+    }
+    return value;
+  }
+
+  function openLightbox(src, title, caption) {
+    if (!isSafeDataImageUrl(src)) return;
+    imgEl.vizLightboxImg.src = src;
+    imgEl.vizLightboxTitle.textContent = title || "Xem chi tiết";
+    imgEl.vizLightboxCaption.textContent = caption || "";
+    imgEl.vizLightboxModal.classList.remove("hidden");
+  }
+
+  function closeLightbox() {
+    imgEl.vizLightboxModal.classList.add("hidden");
+    imgEl.vizLightboxImg.src = "";
+  }
+
+  function clearVizPanel() {
+    imgEl.vizModelBadge.classList.add("hidden");
+    imgEl.vizSingleContent.classList.add("hidden");
+    imgEl.vizCompareContent.classList.add("hidden");
+    imgEl.vizCompareContent.innerHTML = "";
+    imgEl.vizScanImg.src = "";
+    imgEl.vizExtraInfo.textContent = "";
+    imgEl.vizEmptyState.classList.remove("hidden");
+  }
+
+  function renderSingleViz(viz) {
+    if (!viz || !isSafeDataImageUrl(viz.scan_image)) {
+      clearVizPanel();
+      return;
+    }
+    imgEl.vizEmptyState.classList.add("hidden");
+    imgEl.vizCompareContent.classList.add("hidden");
+    imgEl.vizSingleContent.classList.remove("hidden");
+
+    imgEl.vizModelBadge.textContent = viz.model_id.toUpperCase();
+    imgEl.vizModelBadge.classList.remove("hidden");
+
+    imgEl.vizScanImg.src = viz.scan_image;
+    imgEl.btnZoomScanImg.classList.remove("hidden");
+    imgEl.btnZoomScanImg.onclick = () =>
+      openLightbox(viz.scan_image, `${viz.title} — Quét khuôn mặt`, viz.scan_caption);
+    imgEl.vizScanCaption.textContent = viz.scan_caption || "";
+    imgEl.vizExtraInfo.textContent = viz.extra_info || "";
+  }
+
+  function renderCompareViz(vizList) {
+    const valid = Array.isArray(vizList)
+      ? vizList.filter((v) => v && isSafeDataImageUrl(v.scan_image))
+      : [];
+    if (valid.length === 0) {
+      clearVizPanel();
+      return;
+    }
+    imgEl.vizEmptyState.classList.add("hidden");
+    imgEl.vizSingleContent.classList.add("hidden");
+    imgEl.vizCompareContent.classList.remove("hidden");
+    imgEl.vizCompareContent.innerHTML = "";
+    imgEl.vizModelBadge.textContent = "3 MÔ HÌNH";
+    imgEl.vizModelBadge.classList.remove("hidden");
+
+    valid.forEach((viz) => {
+      const card = document.createElement("div");
+      card.className = "rounded-xl bg-slate-950 border border-slate-800 p-2.5 space-y-1.5";
+
+      const title = document.createElement("div");
+      title.className = "flex items-center justify-between gap-2 text-[11px]";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "font-semibold text-cyan-300";
+      nameSpan.textContent = viz.model_id.toUpperCase();
+      const infoSpan = document.createElement("span");
+      infoSpan.className = "text-[10px] text-slate-400 truncate";
+      infoSpan.textContent = viz.extra_info || "";
+      title.append(nameSpan, infoSpan);
+      card.appendChild(title);
+
+      const scanBtn = document.createElement("button");
+      scanBtn.type = "button";
+      scanBtn.className = "w-full rounded-lg overflow-hidden bg-slate-900 border border-slate-800 hover:border-cyan-500/60 transition flex items-center justify-center p-1";
+      const sImg = document.createElement("img");
+      sImg.src = viz.scan_image;
+      sImg.alt = `${viz.model_id} scan`;
+      sImg.className = "max-h-28 w-auto object-contain rounded";
+      scanBtn.appendChild(sImg);
+      scanBtn.onclick = () => openLightbox(viz.scan_image, `${viz.title} — Quét khuôn mặt`, viz.scan_caption);
+      card.appendChild(scanBtn);
+
+      imgEl.vizCompareContent.appendChild(card);
+    });
+  }
 
   // ===========================================================================
   // HEADER & TABS
@@ -162,6 +290,7 @@
   // TAB 1 — PHÂN TÍCH ẢNH
   // ===========================================================================
   function clearSampleOverlay() {
+    lastBboxState = null;
     imgEl.previewCanvas.getContext("2d").clearRect(0, 0, imgEl.previewCanvas.width, imgEl.previewCanvas.height);
   }
 
@@ -174,6 +303,7 @@
     imgEl.previewImg.classList.remove("hidden");
     imgEl.previewEmpty.classList.add("hidden");
     clearSampleOverlay();
+    clearVizPanel();
   }
 
   function drawSampleBbox(normBbox, isDrowsy) {
@@ -183,6 +313,7 @@
       clearSampleOverlay();
       return;
     }
+    lastBboxState = { normBbox, isDrowsy };
     const rect = img.getBoundingClientRect();
     const cRect = imgEl.previewContainer.getBoundingClientRect();
     canvas.width = Math.round(cRect.width);
@@ -222,6 +353,7 @@
     const fd = new FormData();
     fd.append("file", selectedFile);
     fd.append("threshold", String(Number(imgEl.thresholdSlider.value)));
+    fd.append("include_visualizations", "true");
 
     let endpoint = "/api/v1/predict/image";
     if (mode === "compare") {
@@ -237,7 +369,7 @@
     try {
       const res = await api.apiFetch(endpoint, { method: "POST", body: fd });
       imgEl.resultEmpty.classList.add("hidden");
-      imgEl.jsonOutput.textContent = JSON.stringify(res, null, 2);
+      imgEl.jsonOutput.textContent = JSON.stringify(sanitizeJsonForDisplay(res), null, 2);
 
       if (res.warning) {
         imgEl.warningBox.textContent = res.warning;
@@ -260,6 +392,7 @@
           )
           .join("");
         renderMetrics(res.metrics);
+        renderCompareViz(res.preprocessing_viz);
         drawSampleBbox(res.metrics?.bbox, (res.results || []).some((r) => r.prediction_class === 1));
       } else {
         imgEl.resultCompareBox.classList.add("hidden");
@@ -281,6 +414,7 @@
         imgEl.barAlertFill.style.width = `${ap}%`;
         imgEl.barAlertText.textContent = `${ap}%`;
         renderMetrics(res.metrics);
+        renderSingleViz(res.preprocessing_viz);
         drawSampleBbox(res.metrics?.bbox, isDrowsy);
       }
     } catch (err) {
@@ -315,12 +449,28 @@
     imgEl.previewImg.classList.add("hidden");
     imgEl.previewEmpty.classList.remove("hidden");
     clearSampleOverlay();
+    clearVizPanel();
     imgEl.resultSingleBox.classList.add("hidden");
     imgEl.resultCompareBox.classList.add("hidden");
     imgEl.metricsRow.classList.add("hidden");
     imgEl.warningBox.classList.add("hidden");
     imgEl.resultEmpty.classList.remove("hidden");
     imgEl.jsonOutput.textContent = "// Chưa có dữ liệu";
+  });
+
+  imgEl.btnCloseLightbox.addEventListener("click", closeLightbox);
+  imgEl.vizLightboxModal.addEventListener("click", (e) => {
+    if (e.target === imgEl.vizLightboxModal) closeLightbox();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !imgEl.vizLightboxModal.classList.contains("hidden")) {
+      closeLightbox();
+    }
+  });
+  window.addEventListener("resize", () => {
+    if (lastBboxState && !imgEl.previewImg.classList.contains("hidden")) {
+      drawSampleBbox(lastBboxState.normBbox, lastBboxState.isDrowsy);
+    }
   });
 
   imgEl.btnCopyJson.addEventListener("click", async () => {

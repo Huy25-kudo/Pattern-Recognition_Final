@@ -56,6 +56,10 @@ async def predict_image_upload(
         default=True,
         description="Ước lượng tạm theo EAR/MAR nếu chưa có file trọng số trong saved_models/",
     ),
+    include_visualizations: bool = Form(
+        default=False,
+        description="Trả kèm ảnh quét khuôn mặt và ảnh đầu vào thực tế của mô hình (Data URL base64)",
+    ),
     service: DrowsinessModelService = Depends(get_model_service),
 ) -> PredictionResponse:
     """Nhận 1 ảnh khuôn mặt (sample), trích xuất đặc trưng MediaPipe và trả về kết quả JSON."""
@@ -85,6 +89,7 @@ async def predict_image_upload(
             model_id=model_id,
             threshold=threshold,
             allow_heuristic_fallback=allow_heuristic_fallback,
+            include_visualizations=include_visualizations,
         )
     except RuntimeError as exc:
         raise HTTPException(
@@ -123,6 +128,7 @@ async def predict_image_base64(
             model_id=payload.model_id,
             threshold=payload.threshold,
             allow_heuristic_fallback=payload.allow_heuristic_fallback,
+            include_visualizations=payload.include_visualizations,
         )
     except RuntimeError as exc:
         raise HTTPException(
@@ -160,6 +166,10 @@ async def compare_models_on_image(
         le=0.95,
         description="Ngưỡng xác suất phân loại Buồn ngủ",
     ),
+    include_visualizations: bool = Form(
+        default=False,
+        description="Trả kèm ảnh quét khuôn mặt và ảnh đầu vào thực tế của cả 3 mô hình",
+    ),
     service: DrowsinessModelService = Depends(get_model_service),
 ) -> ComparePredictionResponse:
     """Tiền xử lý 1 lần bằng MediaPipe và chạy song song XGBoost, YOLO11n-cls, DDAMFN."""
@@ -187,6 +197,7 @@ async def compare_models_on_image(
             service.compare_models_on_bgr,
             frame_bgr=frame_bgr,
             threshold=threshold,
+            include_visualizations=include_visualizations,
         )
     except RuntimeError as exc:
         raise HTTPException(

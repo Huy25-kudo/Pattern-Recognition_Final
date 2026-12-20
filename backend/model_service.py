@@ -36,6 +36,7 @@ from backend.schemas import (
     ModelCatalogResponse,
     ModelStatusItem,
     PredictionResponse,
+    PreprocessingVizItem,
     ReportsResponse,
     ReportSummaryItem,
     SingleModelCompareItem,
@@ -54,7 +55,12 @@ from src.models.base_model import BaseDrowsinessModel
 from src.models.ddamfn_wrapper import DDAMFNWrapper
 from src.models.xgb_wrapper import XGBDrowsinessWrapper
 from src.models.yolo_wrapper import YOLODrowsinessWrapper
-from src.preprocessing import FaceProcessor
+from src.preprocessing import (
+    DDAMFNPreprocessor,
+    FaceProcessor,
+    TabularPreprocessor,
+    YOLOPreprocessor,
+)
 
 logger = logging.getLogger("drowsiness_api")
 
@@ -148,6 +154,153 @@ def _heuristic_drowsy_prob(ear_avg: float, mar: float, pitch: float) -> float:
 
     combined = 0.65 * ear_score + 0.25 * mar_score + 0.10 * pitch_score
     return float(np.clip(combined, 0.01, 0.99))
+
+
+def _encode_rgb_data_url(
+    img_rgb: Optional[np.ndarray],
+    ext: str = ".png",
+    jpeg_quality: int = 88,
+) -> Optional[str]:
+    """Mã hóa mảng ảnh RGB uint8 thành Data URL base64 (PNG lossless hoặc JPEG nhẹ)."""
+    if img_rgb is None or not isinstance(img_rgb, np.ndarray) or img_rgb.size == 0:
+        return None
+    try:
+        bgr = cv2.cvtColor(np.asarray(img_rgb, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+        params = [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)] if ext == ".jpg" else []
+        ok, buf = cv2.imencode(ext, bgr, params)
+        if not ok:
+            return None
+        mime = "image/jpeg" if ext == ".jpg" else "image/png"
+        b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+    except Exception:
+        return None
+
+
+def _scale_frame_for_viz(frame_bgr: np.ndarray, max_side: int = 720) -> tuple[np.ndarray, float]:
+    """Thu nhỏ ảnh về tối đa `max_side` để nét vẽ landmarks/ROI rõ đều và payload nhẹ."""
+    h, w = frame_bgr.shape[:2]
+    longest = max(h, w)
+    if longest <= max_side or longest <= 0:
+        return frame_bgr, 1.0
+    scale = max_side / float(longest)
+    resized = cv2.resize(
+        frame_bgr,
+        (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+        interpolation=cv2.INTER_AREA,
+    )
+    return resized, scale
+
+
+def _scale_bbox(bbox: Optional[tuple], scale: float, shape: tuple) -> tuple[int, int, int, int]:
+    h, w = shape[:2]
+    if bbox is None:
+        return (0, 0, w, h)
+    x1, y1, x2, y2 = bbox
+    return (
+        max(0, int(round(x1 * scale))),
+        max(0, int(round(y1 * scale))),
+        min(w, int(round(x2 * scale))),
+        min(h, int(round(y2 * scale))),
+    )
+
+
+def build_preprocessing_viz(
+    model_id: str,
+    processed: Dict[str, Any],
+    fallback_frame_bgr: Optional[np.ndarray] = None,
+) -> Optional[PreprocessingVizItem]:
+    """
+    Tạo ảnh minh họa cách từng mô hình quét khuôn mặt và dữ liệu đầu vào thực tế
+    để phục vụ học tập & thuyết trình trên Tab Phân tích ảnh.
+    """
+    if not processed.get("face_detected"):
+        return None
+
+    raw_bgr = processed.get("work_bgr")
+    if raw_bgr is None:
+        raw_bgr = fallback_frame_bgr
+
+    viz_bgr: Optional[np.ndarray] = None
+    scale = 1.0
+    if raw_bgr is not None and isinstance(raw_bgr, np.ndarray) and raw_bgr.size > 0:
+        viz_bgr, scale = _scale_frame_for_viz(raw_bgr, max_side=720)
+
+    if model_id == "xgb":
+        scan_url = None
+        pts = processed.get("landmarks_468")
+        if viz_bgr is not None and pts is not None:
+            tab_prep = TabularPreprocessor()
+            scan_rgb = tab_prep.visualize(viz_bgr, np.asarray(pts, dtype=np.float32) * scale)
+            scan_url = _encode_rgb_data_url(scan_rgb, ext=".jpg", jpeg_quality=88)
+        return PreprocessingVizItem(
+            model_id="xgb",
+            title="XGBoost — 468 Landmarks & 7 đặc trưng hình học",
+            scan_image=scan_url,
+            scan_caption="Đa giác mắt (EAR xanh lá), đường đo miệng (MAR cam) & 6 điểm góc đầu PnP (xanh dương).",
+            model_input_image=None,
+            model_input_caption="XGBoost không đọc pixel ảnh — mô hình nhận trực tiếp vector 7 số bên dưới.",
+            extra_info=(
+                f"Yaw {float(processed.get('yaw', 0.0)):.1f}° · "
+                f"Pitch {float(processed.get('pitch', 0.0)):.1f}° · "
+                f"Roll {float(processed.get('roll', 0.0)):.1f}°"
+            ),
+        )
+
+    if model_id == "yolo":
+        scan_url = None
+        detector = str(processed.get("yolo_detector", "yunet"))
+        roll_deg = float(processed.get("yolo_roll_deg", 0.0))
+        det_label_map = {
+            "yunet": "YuNet + 5pts",
+            "mediapipe_tilt_align": "MediaPipe Tilt-Align + 5pts",
+            "mediapipe_fallback": "MediaPipe Fallback + 5pts",
+            "full_frame": "Full Frame",
+        }
+        det_label = det_label_map.get(detector, detector)
+        if viz_bgr is not None:
+            yolo_prep = YOLOPreprocessor(use_yunet=False)
+            bbox_s = _scale_bbox(processed.get("bbox"), scale, viz_bgr.shape)
+            yn_pts = processed.get("yolo_landmarks_5pts")
+            yn_pts_s = np.asarray(yn_pts, dtype=np.float32) * scale if yn_pts is not None else None
+            scan_rgb = yolo_prep.visualize_crop(viz_bgr, bbox_s, yn_pts_s, label=det_label)
+            scan_url = _encode_rgb_data_url(scan_rgb, ext=".jpg", jpeg_quality=88)
+
+        input_url = _encode_rgb_data_url(processed.get("face_rgb"), ext=".png")
+        return PreprocessingVizItem(
+            model_id="yolo",
+            title="YOLO11n-cls — Eye-Mouth Grayscale 4-Grid (224×224)",
+            scan_image=scan_url,
+            scan_caption=f"Phát hiện mặt & 3 vùng ROI (2 mắt + miệng) bằng {det_label}.",
+            model_input_image=input_url,
+            model_input_caption="Ảnh xám chuẩn hóa Z-Score 224×224 thực tế đưa vào mạng YOLO11n-cls.",
+            extra_info=f"Bộ dò: {det_label} · Roll Align: {roll_deg:+.1f}°",
+        )
+
+    if model_id == "ddamfn":
+        scan_url = None
+        pts5 = processed.get("landmarks_5pts")
+        if viz_bgr is not None and pts5 is not None:
+            ddamfn_prep = DDAMFNPreprocessor()
+            scan_rgb = ddamfn_prep.visualize_5pts(viz_bgr, np.asarray(pts5, dtype=np.float32) * scale)
+            scan_url = _encode_rgb_data_url(scan_rgb, ext=".jpg", jpeg_quality=88)
+
+        input_url = _encode_rgb_data_url(processed.get("aligned_face"), ext=".png")
+        return PreprocessingVizItem(
+            model_id="ddamfn",
+            title="DDAMFN — Căn chỉnh ArcFace 5 điểm (112×112 RGB)",
+            scan_image=scan_url,
+            scan_caption="5 điểm mốc MediaPipe (2 tâm mắt, mũi, 2 khóe miệng) & trục nối 2 mắt.",
+            model_input_image=input_url,
+            model_input_caption="Khuôn mặt đã xoay phẳng bằng Similarity Affine (112×112 RGB) đưa vào DDAMFN.",
+            extra_info=(
+                f"Yaw {float(processed.get('yaw', 0.0)):.1f}° · "
+                f"Pitch {float(processed.get('pitch', 0.0)):.1f}° · "
+                f"Roll {float(processed.get('roll', 0.0)):.1f}°"
+            ),
+        )
+
+    return None
 
 
 def _build_metrics(processed: Dict[str, Any], frame_shape: Optional[tuple] = None) -> FaceMetrics:
@@ -305,11 +458,18 @@ class DrowsinessModelService:
         _, active_id, _ = self.resolve_model(requested_model_id)
         return active_id
 
-    def process_static_frame(self, frame_bgr: np.ndarray) -> Dict[str, Any]:
+    def process_static_frame(
+        self,
+        frame_bgr: np.ndarray,
+        include_work_frame: bool = False,
+    ) -> Dict[str, Any]:
         if self._static_face_processor is None:
             raise RuntimeError("MediaPipe FaceProcessor chưa sẵn sàng trên server.")
         with self._face_lock:
-            return self._static_face_processor.process(frame_bgr)
+            return self._static_face_processor.process(
+                frame_bgr,
+                include_work_frame=include_work_frame,
+            )
 
     def predict_from_bgr(
         self,
@@ -317,10 +477,11 @@ class DrowsinessModelService:
         model_id: Optional[str] = None,
         threshold: float = DROWSY_PROB_THRESHOLD,
         allow_heuristic_fallback: bool = True,
+        include_visualizations: bool = False,
     ) -> PredictionResponse:
         """Suy luận đầy đủ từ 1 ảnh khuôn mặt BGR và trả về JSON PredictionResponse."""
         t0 = time.perf_counter()
-        processed = self.process_static_frame(frame_bgr)
+        processed = self.process_static_frame(frame_bgr, include_work_frame=include_visualizations)
         metrics = _build_metrics(processed, frame_bgr.shape)
         face_detected = bool(processed["face_detected"])
 
@@ -344,6 +505,7 @@ class DrowsinessModelService:
                 latency_ms=round(latency_ms, 2),
                 metrics=metrics,
                 warning="Không tìm thấy khuôn mặt rõ nét trong ảnh mẫu đầu vào.",
+                preprocessing_viz=None,
             )
 
         warning_msg: Optional[str] = None
@@ -352,6 +514,11 @@ class DrowsinessModelService:
             drowsy_prob = float(active_model.predict_drowsy_prob(processed))
             alert_prob = float(np.clip(1.0 - drowsy_prob, 0.0, 1.0))
             pred_cls = int(drowsy_prob >= threshold)
+            viz_item = (
+                build_preprocessing_viz(active_id, processed, fallback_frame_bgr=frame_bgr)
+                if include_visualizations
+                else None
+            )
             latency_ms = (time.perf_counter() - t0) * 1000.0
             status_obj = statuses.get(active_id)
             return PredictionResponse(
@@ -369,6 +536,7 @@ class DrowsinessModelService:
                 latency_ms=round(latency_ms, 2),
                 metrics=metrics,
                 warning=None,
+                preprocessing_viz=viz_item,
             )
 
         requested_status = statuses.get(model_id) if model_id else None
@@ -376,6 +544,12 @@ class DrowsinessModelService:
             requested_status.file_name
             if requested_status is not None
             else "saved_models/*.joblib / *.pt"
+        )
+        viz_fallback_id = model_id or self.default_model_id or "xgb"
+        viz_item = (
+            build_preprocessing_viz(viz_fallback_id, processed, fallback_frame_bgr=frame_bgr)
+            if include_visualizations
+            else None
         )
         if allow_heuristic_fallback:
             drowsy_prob = _heuristic_drowsy_prob(metrics.ear_avg, metrics.mar, metrics.pitch)
@@ -401,6 +575,7 @@ class DrowsinessModelService:
                 latency_ms=round(latency_ms, 2),
                 metrics=metrics,
                 warning=warning_msg,
+                preprocessing_viz=viz_item,
             )
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -419,6 +594,7 @@ class DrowsinessModelService:
             latency_ms=round(latency_ms, 2),
             metrics=metrics,
             warning=f"Chưa có file trọng số ({requested_label}) trong saved_models/. Hãy huấn luyện ở Project 3 trước.",
+            preprocessing_viz=viz_item,
         )
 
     def predict_from_features(self, sample: FeatureSampleRequest) -> PredictionResponse:
@@ -524,10 +700,11 @@ class DrowsinessModelService:
         self,
         frame_bgr: np.ndarray,
         threshold: float = DROWSY_PROB_THRESHOLD,
+        include_visualizations: bool = False,
     ) -> ComparePredictionResponse:
         """Tiền xử lý 1 lần và chạy so sánh đồng thời cả 3 mô hình trên cùng 1 ảnh mẫu."""
         t0 = time.perf_counter()
-        processed = self.process_static_frame(frame_bgr)
+        processed = self.process_static_frame(frame_bgr, include_work_frame=include_visualizations)
         preprocessing_ms = (time.perf_counter() - t0) * 1000.0
         metrics = _build_metrics(processed, frame_bgr.shape)
         face_detected = bool(processed["face_detected"])
@@ -615,6 +792,14 @@ class DrowsinessModelService:
             consensus = f"{CLASS_DISPLAY_NAMES[fallback_cls]} (Heuristic EAR/MAR: {fallback_prob * 100:.1f}%)"
             warning_msg = "Chưa có file trọng số ML nào trong saved_models/. Đang hiển thị nhận định tham khảo từ EAR/MAR."
 
+        viz_list: Optional[List[PreprocessingVizItem]] = None
+        if include_visualizations and face_detected:
+            built = [
+                build_preprocessing_viz(spec["id"], processed, fallback_frame_bgr=frame_bgr)
+                for spec in MODEL_SPECS
+            ]
+            viz_list = [item for item in built if item is not None]
+
         return ComparePredictionResponse(
             face_detected=face_detected,
             threshold=threshold,
@@ -623,6 +808,7 @@ class DrowsinessModelService:
             results=results,
             consensus_label=consensus,
             warning=warning_msg,
+            preprocessing_viz=viz_list,
         )
 
     def list_reports(self, report_dir: Path = REPORT_DIR) -> ReportsResponse:

@@ -671,6 +671,7 @@ class YOLOPreprocessor:
         frame_bgr: np.ndarray,
         bbox: Tuple[int, int, int, int],
         landmarks_5pts: Optional[np.ndarray] = None,
+        label: Optional[str] = None,
     ) -> np.ndarray:
         """
         Vẽ khung phát hiện mặt YuNet, 5 điểm mốc & 3 vùng ROI trọng yếu (2 mắt + miệng)
@@ -681,7 +682,7 @@ class YOLOPreprocessor:
         cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 220, 120), 2)
         cv2.putText(
             canvas,
-            f"YuNet + 5pts ({self.output_size}px)",
+            label or f"YuNet + 5pts ({self.output_size}px)",
             (x1 + 2, max(16, y1 - 6)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.46,
