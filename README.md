@@ -2,14 +2,12 @@
 
 Hệ thống phát hiện buồn ngủ & hỗ trợ tập trung học tập tổ chức theo kiến trúc **3 Project độc lập**, huấn luyện và đối chiếu công bằng 3 mô hình (**XGBoost**, **YOLO11n-cls**, **DDAMFN**) trên cùng tập chia **Subject-Disjoint** (`70/15/15`, không rò rỉ theo người).
 
-> Hướng dẫn làm việc nhóm chi tiết: [TEAM_GUIDE.md](TEAM_GUIDE.md)
-
 ## Tài nguyên & Báo cáo
 - **Mã nguồn (GitHub):** https://github.com/Huy25-kudo/Pattern-Recognition_Final
-- **Dataset (Kaggle):** https://www.kaggle.com/code/vishnusaibodapati/deeplearning-project/input
+- **Dataset (Kaggle):** https://www.kaggle.com/code/vishnusaibodapati/deeplearning-project/input (bộ gốc DDD: https://www.kaggle.com/datasets/ismailnasri20/driver-drowsiness-dataset-ddd)
 - **Mô hình (Google Drive):** https://drive.google.com/drive/folders/1Kmhyf-L97sdSukUPXvsGWGLhLCtaROqy?usp=sharing
 - **Slide thuyết trình (Canva):** https://canva.link/0hn2im0rmfr4f2z
-- **Báo cáo:** `docs/Bao_cao_Phan_tich_va_Nhan_dang_mau.pdf` (và bản `.docx`)
+- **Báo cáo:** [PDF](docs/Bao_cao_Phan_tich_va_Nhan_dang_mau.pdf) | [Word (.docx)](docs/Bao_cao_Phan_tich_va_Nhan_dang_mau.docx)
 
 ## 1. Kiến trúc 3 Projects
 
@@ -83,7 +81,6 @@ Pattern-Recognition_Final/
 ├── reports/                              # Báo cáo JSON (reports/*.json), benchmarks/ & yolo_plots/
 ├── docs/                                 # Báo cáo Word (.docx) & PDF (.pdf)
 ├── web/                                  # Entrypoint gộp API + UI tương thích ngược (app.py)
-├── TEAM_GUIDE.md                         # Hướng dẫn phân công & quy trình nhóm
 └── requirements.txt                      # Danh sách thư viện Python
 ```
 
