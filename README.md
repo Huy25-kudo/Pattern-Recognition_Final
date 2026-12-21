@@ -5,6 +5,7 @@ Hệ thống phát hiện buồn ngủ & hỗ trợ tập trung học tập tổ
 > Hướng dẫn làm việc nhóm chi tiết: [TEAM_GUIDE.md](TEAM_GUIDE.md)
 
 ## Tài nguyên & Báo cáo
+- **Mã nguồn (GitHub):** https://github.com/Huy25-kudo/Pattern-Recognition_Final
 - **Dataset (Kaggle):** https://www.kaggle.com/code/vishnusaibodapati/deeplearning-project/input
 - **Mô hình (Google Drive):** https://drive.google.com/drive/folders/1Kmhyf-L97sdSukUPXvsGWGLhLCtaROqy?usp=sharing
 - **Slide thuyết trình (Canva):** https://canva.link/0hn2im0rmfr4f2z
