@@ -1,14 +1,14 @@
 {
   "model_name": "Member1_XGBoost",
-  "timestamp": "2026-12-18T05:12:27",
+  "timestamp": "2026-12-21T10:01:08",
   "num_test_samples": 6234,
   "accuracy": 0.6047,
   "precision": 0.6531,
   "recall": 0.5749,
   "f1_score": 0.6115,
   "roc_auc": 0.6851,
-  "latency_ms": 1.936,
-  "fps": 516.44,
+  "latency_ms": 1.502,
+  "fps": 665.59,
   "confusion_matrix": [
     [
       1831,
@@ -22,25 +22,17 @@
   "extra": {
     "model_size_mb": 1.057,
     "val_accuracy": 0.7459,
+    "balanced_accuracy": 0.6074,
+    "specificity": 0.64,
     "threshold": 0.5,
     "scale_pos_weight": 0.8777,
     "mirror_augment": true,
+    "evaluation_split": "Shared Subject-Disjoint split (data/splits.csv)",
     "confusion_matrix": {
       "tn": 1831,
       "fp": 1030,
       "fn": 1434,
       "tp": 1939
-    },
-    "e2e_benchmark": {
-      "pipeline": "MediaPipe FaceMesh -> TabularPreprocessor -> XGBoost",
-      "device": "cpu",
-      "device_label": "CUDA (NVIDIA GeForce RTX 3050 Laptop GPU)",
-      "num_frames": 100,
-      "preprocess_ms": 11.369,
-      "infer_only_ms": 2.531,
-      "e2e_latency_ms": 13.9,
-      "e2e_p95_ms": 14.798,
-      "e2e_fps": 71.94
     }
   }
 }
