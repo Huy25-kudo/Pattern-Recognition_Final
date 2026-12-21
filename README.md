@@ -4,6 +4,10 @@
 
 Hệ thống phát hiện buồn ngủ & hỗ trợ học sinh tập trung được tổ chức bài bản thành **3 Project độc lập nhưng liên kết chặt chẽ** theo đúng yêu cầu triển khai mô hình Học máy thực tế, đồng thời giữ nguyên kiến trúc **Plug-and-Play** cho nhóm **3 thành viên** huấn luyện song song 3 mô hình (**XGBoost**, **YOLO11n-cls**, **DDAMFN**) trên cùng bộ dữ liệu và tập kiểm thử công bằng.
 
+## Nguồn dữ liệu & Tài nguyên
+- **Dataset (Kaggle):** https://www.kaggle.com/code/vishnusaibodapati/deeplearning-project/input
+- **Thư mục tài nguyên / mô hình (Google Drive):** https://drive.google.com/drive/folders/1Kmhyf-L97sdSukUPXvsGWGLhLCtaROqy?usp=sharing
+
 ---
 
 ## 1. Ánh xạ kiến trúc 3 Projects
