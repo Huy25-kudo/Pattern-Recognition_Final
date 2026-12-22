@@ -6,8 +6,8 @@ Hệ thống phát hiện buồn ngủ & hỗ trợ tập trung học tập tổ
 - **Mã nguồn (GitHub):** https://github.com/Huy25-kudo/Pattern-Recognition_Final
 - **Dataset (Kaggle):** https://www.kaggle.com/code/vishnusaibodapati/deeplearning-project/input (bộ gốc DDD: https://www.kaggle.com/datasets/ismailnasri20/driver-drowsiness-dataset-ddd)
 - **Mô hình (Google Drive):** https://drive.google.com/drive/folders/1Kmhyf-L97sdSukUPXvsGWGLhLCtaROqy?usp=sharing
-- **Slide thuyết trình (Canva):** https://canva.link/0hn2im0rmfr4f2z
-- **Báo cáo:** [PDF](docs/Bao_cao_Phan_tich_va_Nhan_dang_mau.pdf) | [Word (.docx)](docs/Bao_cao_Phan_tich_va_Nhan_dang_mau.docx)
+- **Slide thuyết trình:** [PDF](docs/slide.pdf) | [Canva](https://canva.link/0hn2im0rmfr4f2z)
+- **Báo cáo:** [PDF](docs/report.pdf)
 
 ## 1. Kiến trúc 3 Projects
 
@@ -34,12 +34,12 @@ Pattern-Recognition_Final/
 │   └── README.md
 │
 ├── frontend/                             # [Project 2] Frontend Demo UI độc lập (3 Tabs)
-│   ├── index.html                        # Giao diện Image Demo, Feature Simulator & Study Focus
+│   ├── index.html                        # Giao diện 3 Tabs: Phân tích ảnh, Webcam trực tiếp & Mô phỏng chỉ số
 │   ├── serve.py                          # Static HTTP Server tại http://127.0.0.1:3000
 │   ├── static/
 │   │   ├── config.js                     # Cấu hình API Base URL, /health, đồng bộ Model Catalog
-│   │   ├── api_demo.js                   # Tab 1 (Image REST API / Compare) & Tab 2 (Feature Simulator)
-│   │   └── realtime_focus.js             # Tab 3 (Webcam Real-Time + Pomodoro + Cảnh báo + Dashboard)
+│   │   ├── api_demo.js                   # Tab 1 (Phân tích ảnh / So sánh 3 mô hình) & Tab 3 (Mô phỏng chỉ số)
+│   │   └── realtime_focus.js             # Tab 2 (Webcam trực tiếp + Lớp bảo vệ sinh trắc + Cảnh báo âm thanh)
 │   └── README.md
 │
 ├── notebooks/                            # [Project 3] Jupyter Notebooks xây dựng & đánh giá mô hình
@@ -79,8 +79,7 @@ Pattern-Recognition_Final/
 ├── data/                                 # Dữ liệu sau chuẩn bị (splits.csv, tabular/, images_rgb/, images_aligned/)
 ├── saved_models/                         # Trọng số xuất ra (member1_xgb.joblib, member2_yolo.pt, member3_ddamfn.pt)
 ├── reports/                              # Báo cáo JSON (reports/*.json), benchmarks/ & yolo_plots/
-├── docs/                                 # Báo cáo Word (.docx) & PDF (.pdf)
-├── web/                                  # Entrypoint gộp API + UI tương thích ngược (app.py)
+├── docs/                                 # Báo cáo (report.pdf) & Slide thuyết trình (slide.pdf)
 └── requirements.txt                      # Danh sách thư viện Python
 ```
 
